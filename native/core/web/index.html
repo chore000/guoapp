@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1"
+    />
+    <meta name="theme-color" content="#0f1115" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="短剧" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="apple-touch-icon" href="./icon.svg" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <title>短剧 · 局域网看片</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <nav class="sources" id="sources"></nav>
+        <form class="search" id="searchForm">
+          <input
+            id="searchInput"
+            type="search"
+            placeholder="搜索剧名"
+            autocomplete="off"
+            enterkeyhint="search"
+          />
+          <button type="submit" aria-label="搜索">搜索</button>
+        </form>
+      </header>
+      <div class="suggest" id="suggest" hidden></div>
+      <main id="view" class="view"></main>
+      <footer class="hint" id="hint"></footer>
+      <nav class="tabbar" id="tabbar">
+        <button class="tab active" data-tab="home">
+          <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+            <path d="M4 10.4 12 4l8 6.4V19a1 1 0 0 1-1 1h-4.6v-5.4H9.6V20H5a1 1 0 0 1-1-1z"
+              fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+          </svg>
+          <span>首页</span>
+        </button>
+        <button class="tab" data-tab="rank">
+          <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+            <path d="M5 19V11m7 8V5m7 14v-6" fill="none" stroke="currentColor"
+              stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+          <span>榜单</span>
+        </button>
+        <button class="tab" data-tab="history">
+          <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+            <circle cx="12" cy="12" r="7.6" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <path d="M12 7.6V12l3.1 1.9" fill="none" stroke="currentColor"
+              stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <span>最近</span>
+        </button>
+        <button class="tab" data-tab="library">
+          <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
+            <path d="M12 4v10.5m0 0 3.6-3.6M12 14.5l-3.6-3.6M4.8 18.6h14.4"
+              fill="none" stroke="currentColor" stroke-width="1.6"
+              stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>本机</span>
+        </button>
+      </nav>
+    </div>
+
+    <div class="modal" id="tokenModal" hidden>
+      <div class="modal-card">
+        <h2>需要访问口令</h2>
+        <p>在电脑端「设置 → 局域网网页版」可以查看当前口令。</p>
+        <input id="tokenInput" type="password" placeholder="请输入访问口令" />
+        <div class="modal-actions">
+          <button id="tokenSubmit" class="primary">连接</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sheet" id="episodeSheet" hidden>
+      <div class="sheet-mask" data-close="1"></div>
+      <div class="sheet-body">
+        <div class="sheet-head">
+          <strong id="sheetTitle">选集</strong>
+          <button class="sheet-close" data-close="1">关闭</button>
+        </div>
+        <div class="sheet-grid" id="sheetGrid"></div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" hidden></div>
+
+    <script src="./hls.min.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>

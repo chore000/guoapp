@@ -24,6 +24,12 @@ func (d *Downloader) fetchDuanjuCategories(ctx context.Context, source string) (
 		return d.fetchYaguoCategories(ctx)
 	case sourceMaoguo:
 		return d.fetchMaoguoCategories(ctx)
+	case sourceTaoguo:
+		return d.fetchTaoguoCategories(ctx)
+	case sourceHongtaoVideo:
+		return d.fetchHongtaoCategories(ctx)
+	case sourceLiangzi, sourceBaofeng, sourceWujin:
+		return d.fetchMaccmsAPICategories(ctx, source)
 	}
 	return nil, errors.New("该站源暂未提供分类")
 }
@@ -35,6 +41,10 @@ func (d *Downloader) fetchDuanjuCatalogPage(ctx context.Context, source string, 
 		return d.fetchYaguoCatalogPage(ctx, page, category)
 	case sourceMaoguo:
 		return d.fetchMaoguoCatalogPage(ctx, page, category)
+	case sourceTaoguo:
+		return d.fetchTaoguoCatalogPage(ctx, page, category)
+	case sourceHongtaoVideo:
+		return d.fetchHongtaoCatalogPage(ctx, page, category)
 	case sourceFanguo:
 		return d.fetchFanguoCatalogPage(ctx, page, category)
 	case sourceGuanguo:
@@ -47,6 +57,8 @@ func (d *Downloader) fetchDuanjuCatalogPage(ctx context.Context, source string, 
 		return d.fetchNiuguoCatalogPage(ctx, page, category)
 	case sourceHuaguo, sourceFaguo, sourceWuguo, sourceWangguo, sourcePiguo:
 		return d.fetchMaccmsCatalogPage(ctx, source, page, category)
+	case sourceLiangzi, sourceBaofeng, sourceWujin:
+		return d.fetchMaccmsAPICatalogPage(ctx, source, page, category)
 	}
 	return nil, false, errors.New("该站源暂未接入目录")
 }
@@ -58,6 +70,10 @@ func (d *Downloader) fetchDuanjuDetail(ctx context.Context, source, sourceID str
 		return d.fetchYaguoDetail(ctx, sourceID)
 	case sourceMaoguo:
 		return d.fetchMaoguoDetail(ctx, sourceID)
+	case sourceTaoguo:
+		return d.fetchTaoguoDetail(ctx, sourceID)
+	case sourceHongtaoVideo:
+		return d.fetchHongtaoDetail(ctx, sourceID)
 	case sourceFanguo:
 		return d.fetchFanguoDetail(ctx, sourceID)
 	case sourceGuanguo:
@@ -70,6 +86,8 @@ func (d *Downloader) fetchDuanjuDetail(ctx context.Context, source, sourceID str
 		return d.fetchNiuguoDetail(ctx, sourceID)
 	case sourceHuaguo, sourceFaguo, sourceWuguo, sourceWangguo, sourcePiguo:
 		return d.fetchMaccmsDetail(ctx, source, sourceID)
+	case sourceLiangzi, sourceBaofeng, sourceWujin:
+		return d.fetchMaccmsAPIDetail(ctx, source, sourceID)
 	}
 	return Drama{}, nil, errors.New("该站源暂未接入详情")
 }
@@ -81,6 +99,10 @@ func (d *Downloader) searchDuanju(ctx context.Context, source, query string) ([]
 		return d.searchYaguo(ctx, query)
 	case sourceMaoguo:
 		return d.searchMaoguo(ctx, query)
+	case sourceTaoguo:
+		return d.searchTaoguo(ctx, query)
+	case sourceHongtaoVideo:
+		return d.searchHongtao(ctx, query)
 	case sourceFanguo:
 		return d.searchFanguo(ctx, query)
 	case sourceGuanguo:
@@ -93,6 +115,8 @@ func (d *Downloader) searchDuanju(ctx context.Context, source, query string) ([]
 		return d.searchNiuguo(ctx, query)
 	case sourceHuaguo, sourceFaguo, sourceWuguo, sourceWangguo, sourcePiguo:
 		return d.searchMaccms(ctx, source, query)
+	case sourceLiangzi, sourceBaofeng, sourceWujin:
+		return d.searchMaccmsAPI(ctx, source, query)
 	}
 	return nil, errors.New("该站源不支持在线搜索")
 }
@@ -115,6 +139,10 @@ func (d *Downloader) resolveDuanjuMedia(ctx context.Context, task Task) (provide
 		return d.resolveHeguoMedia(ctx, task)
 	case sourceNiuguo:
 		return d.resolveNiuguoMedia(ctx, task)
+	case sourceTaoguo:
+		return d.resolveTaoguoMedia(ctx, task)
+	case sourceHongtaoVideo:
+		return d.resolveHongtaoMedia(ctx, task)
 	}
 	base := d.duanjuBaseURL(source)
 	if base == "" {

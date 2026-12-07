@@ -33,6 +33,9 @@ class LocalSnapshot {
     'autoExport',
     'exportPosters',
     'forceLogin',
+    'webServerEnabled',
+    'webServerPort',
+    'webServerToken',
   };
   final SharedPreferences preferences;
   Map<String, Object> _values = {};
@@ -77,6 +80,7 @@ class LocalSnapshot {
         'autoExport',
         'exportPosters',
         'forceLogin',
+        'webServerEnabled',
       }.contains(entry.key.split('.').last);
       if (!owns(entry.key) ||
           (boolean ? entry.value is! bool : entry.value is! String)) {

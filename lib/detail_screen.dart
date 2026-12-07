@@ -240,13 +240,18 @@ class _DetailScreenState extends State<DetailScreen> {
         !widget.store.allowsSource(detail.drama.source)) {
       return;
     }
-    if (detail.episodes[index].vip &&
-        detail.drama.source != SourceSite.dsd.id) {
+    final episode = detail.episodes[index];
+    if (episode.vip && detail.drama.source != SourceSite.dsd.id) {
+      final unlockHint = episode.unlockLabel;
       final accepted = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('这是一集 VIP 内容'),
-          content: const Text('站源可能只提供试看或限制播放。'),
+          content: Text(
+            unlockHint.isEmpty
+                ? '站源可能只提供试看或限制播放。'
+                : '站源可能只提供试看或限制播放。\n\n$unlockHint',
+          ),
           actions: [
             TextButton(
               autofocus: AppLayout.isTelevision(context),

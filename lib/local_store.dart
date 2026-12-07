@@ -248,6 +248,32 @@ class LocalStore extends ChangeNotifier {
 
   bool get autoExport => !locked && (_bool('autoExport') ?? false);
   bool get exportPosters => !locked && (_bool('exportPosters') ?? false);
+  bool get webServerEnabled => !locked && (_bool('webServerEnabled') ?? false);
+  int get webServerPort {
+    final value = int.tryParse(_string('webServerPort') ?? '');
+    return value == null || value < 1024 || value > 65535 ? 8977 : value;
+  }
+
+  String get webServerToken =>
+      locked ? '' : (_string('webServerToken') ?? '').trim();
+
+  Future<void> setWebServer({
+    required bool enabled,
+    required int port,
+    required String token,
+  }) {
+    final epoch = _epoch;
+    return _queue(() async {
+      _requireAdmin();
+      if (locked || epoch != _epoch) throw StateError('当前用户已变更，请重试');
+      await _commit({
+        'webServerEnabled': enabled,
+        'webServerPort': port.toString(),
+        'webServerToken': token.trim(),
+      });
+      _notify();
+    });
+  }
   String get source {
     if (locked) return '';
     final value = _string(_key('source')) ?? '';

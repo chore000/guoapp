@@ -51,6 +51,9 @@ func observeSourceResponse(ctx context.Context, response *http.Response) {
 	trace.mu.Unlock()
 }
 
+// errHealthSkipped 表示这一步主动跳过：不消耗取流额度，也不作为失败计入源健康。
+var errHealthSkipped = errors.New("已跳过")
+
 func (engine *nativeEngine) checkSource(ctx context.Context, source string, selected nativeDrama, playback bool) error {
 	report := nativeSourceHealth{CheckedAt: time.Now(), State: "checking", Steps: []nativeHealthStep{}}
 	trace := &sourceResponseTrace{}
@@ -61,16 +64,25 @@ func (engine *nativeEngine) checkSource(ctx context.Context, source string, sele
 		engine.changeSourceRecord(source, func(record *nativeSourceRecord) { record.Health = &copy })
 	}
 	var failure error
+	skipped := false
 	defer func() {
 		report.CheckedAt = time.Now()
 		if failure != nil {
 			report.State = "failed"
-		} else if playback {
+		} else if playback && !skipped {
 			report.State = "ok"
 		} else {
 			report.State = "catalogOnly"
 		}
 		publish()
+		// 手动检测的结论比探活更准确，同步刷新入口状态。
+		// 但「取流被网关风控」不等于「源不可用」：这类失败不计入源健康，
+		// 否则红果会仅仅因为几次空包被标成死源、排到站源列表末尾。
+		if failure != nil && hongguoRiskFailure(failure) {
+			engine.noteSourceOutcome(source, nil)
+		} else {
+			engine.noteSourceOutcome(source, failure)
+		}
 	}()
 	run := func(name string, action func() (string, error)) bool {
 		engine.changeSourceRecord(source, func(record *nativeSourceRecord) {
@@ -89,6 +101,14 @@ func (engine *nativeEngine) checkSource(ctx context.Context, source string, sele
 		step := trace.last
 		trace.mu.Unlock()
 		step.Name, step.State, step.Message, step.ElapsedMS = name, "ok", message, time.Since(start).Milliseconds()
+		if errors.Is(err, errHealthSkipped) {
+			// 跳过不是失败：不写 failure、不参与源健康统计。
+			skipped = true
+			step.State, step.Message = "skipped", message
+			report.Steps = append(report.Steps, step)
+			publish()
+			return false
+		}
 		if err != nil {
 			failure = err
 			step.State, step.Message = "failed", publicError(err).Error()
@@ -129,6 +149,21 @@ func (engine *nativeEngine) checkSource(ctx context.Context, source string, sele
 	var chapter Chapter
 	if !run("分集目录", func() (string, error) {
 		_, id, _ := splitProviderDramaID(drama.ID)
+		// 红果的播放探测要真打签名取流接口，一次检测就消耗一份额度。
+		// 这里只读详情缓存：没缓存就明确跳过，交给用户真正点播时再取。
+		if canonicalProviderSource(source) == sourceHongguo {
+			entry, ok := engine.downloader.hongguoCachedDetail(id)
+			if !ok || len(entry.Chapters) == 0 {
+				return "未打开过该剧详情，已跳过播放探测以免消耗取流额度", errHealthSkipped
+			}
+			for _, item := range entry.Chapters {
+				if !item.VIP {
+					chapter = item
+					return fmt.Sprintf("%d 集（详情缓存），检测第 %s 集", len(entry.Chapters), item.EpisodeString(1)), nil
+				}
+			}
+			return "", errors.New("没有可用于检测的免费分集")
+		}
 		_, chapters, err := engine.downloader.GetHuangguoChapters(ctx, source, id)
 		if err != nil {
 			return "", err
@@ -147,6 +182,20 @@ func (engine *nativeEngine) checkSource(ctx context.Context, source string, sele
 	var keyURL, segmentURL string
 	if !run("播放地址与播放列表", func() (string, error) {
 		var err error
+		if canonicalProviderSource(source) == sourceHongguo {
+			videoID := strings.TrimPrefix(chapter.VideoURL, "hongguo-cenc://")
+			cached, ok := engine.downloader.hongguoMediaCacheLookup(videoID)
+			if !ok {
+				return "取流结果不在缓存中，已跳过（避免消耗取流额度）", errHealthSkipped
+			}
+			media = cached
+			if media.Transcode {
+				return "该集仅提供 H.266，播放检测需要实际转码，已跳过", errHealthSkipped
+			}
+			ctx = providerMediaContext(ctx, media.credentials)
+			keyURL, segmentURL, err = engine.downloader.sourceProbeResources(ctx, media)
+			return "已命中取流缓存", err
+		}
 		media, err = engine.downloader.resolveProviderMedia(ctx, Task{DramaID: drama.ID, Chapter: chapter, Index: 1})
 		if err != nil {
 			return "", err
@@ -189,6 +238,25 @@ func (engine *nativeEngine) checkSource(ctx context.Context, source string, sele
 	})
 	engine.changeSourceRecord(source, func(record *nativeSourceRecord) { record.Completed = len(report.Steps) })
 	return failure
+}
+
+// hongguoRiskFailure 判断一次失败是否属于「取流被网关风控」，而不是源本身不可用。
+// 同时看错误链与文案：取流错误在多层包装后链可能断，中文文案兜底更稳。
+func hongguoRiskFailure(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, errHongguoEmptyBody) || errors.Is(err, errHongguoMediaCircuitOpen) ||
+		errors.Is(err, errHongguoHostsCooling) {
+		return true
+	}
+	text := err.Error()
+	for _, marker := range []string{"网关拦截", "取流通道处于熔断期", "取流接口被网关"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func (d *Downloader) sourceProbeResources(ctx context.Context, media providerMedia) (string, string, error) {

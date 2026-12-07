@@ -1,0 +1,14 @@
+services:
+  openhongguo-signer:
+    image: ${SIGNER_IMAGE:-beilunyang/openhongguo-signer:latest}
+    container_name: openhongguo-signer
+    restart: unless-stopped
+    # 只对本机开放：客户端默认读 ZGJ_HONGGUO_SIGNER_URL=http://127.0.0.1:19830
+    ports:
+      - "${SIGNER_BIND:-127.0.0.1}:${SIGNER_PUBLISH_PORT:-19830}:19830"
+    environment:
+      SIGNER_TOKEN: ${SIGNER_TOKEN:-}
+      # 服务端 2026-11-23 起拒收模拟器状态值 377；镜像默认已改写成真机 369，这里显式写死便于排查
+      SIGNER_DEVICE_STATUS: ${SIGNER_DEVICE_STATUS:-369}
+      # 连续签失败多少次后退出重启，交给 restart 策略拉起
+      SIGNER_MAX_FAILURES: ${SIGNER_MAX_FAILURES:-3}

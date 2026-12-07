@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	huangdouBaseURL     = "https://tideember.cc"
+	huangdouBaseURL     = "https://xqjurgek.top"
 	huangdouVersion     = "2.0.0"
 	huangdouDeviceType  = "web"
 	huangdouPlatformKey = "7961beb44246e3012ce228d6b5ced05a"
@@ -91,7 +91,15 @@ func (d *Downloader) resolveHuangdouPlayback(ctx context.Context, client *huangd
 	data := huangdouDataMap(decoded)
 	media := firstNonEmpty(mapString(data, "m3u8"), mapString(data, "url"), mapString(data, "play_url"), mapString(data, "playUrl"))
 	if huangdouPreviewOnly(data, media, client.host) {
-		return providerMedia{}, &huangdouAPIError{code: "preview", message: "黄豆仅提供试看，未取得该集正片；不会把试看内容当作完整分集"}
+		message := "黄豆该集为付费内容，站源只下发了试看片段，未取得正片"
+		if seconds := atoiDefault(mapString(data, "preview_seconds"), 0); seconds > 0 {
+			message += fmt.Sprintf("（约 %d 秒）", seconds)
+		}
+		if price := huangdouEpisodePrice(data); price != "" {
+			message += "，需 " + price + " 金币"
+		}
+		message += "；需在站源内购买后才可观看整集"
+		return providerMedia{}, &huangdouAPIError{code: "preview", message: message}
 	}
 	if media == "" {
 		media = fmt.Sprintf("%s/api/drama/hls/%s/%d/play.m3u8?line=free", client.host, url.PathEscape(sourceID), seq)
@@ -173,6 +181,20 @@ func isHuangdouAccessError(err error) bool {
 	default:
 		return false
 	}
+}
+
+// huangdouEpisodePrice 取该集的售价描述（methods 里的价格或 price 字段）。
+func huangdouEpisodePrice(data map[string]any) string {
+	for _, method := range huangdouList(data["methods"]) {
+		price := mapString(method, "price")
+		if price != "" && price != "0" {
+			return price
+		}
+	}
+	if price := mapString(data, "price"); price != "" && price != "0" {
+		return price
+	}
+	return ""
 }
 
 func huangdouPreviewOnly(data map[string]any, media, host string) bool {

@@ -17,6 +17,8 @@ import 'sources_screen.dart';
 import 'widgets.dart';
 import 'resource_settings_screen.dart';
 import 'lan_screen.dart';
+import 'remote_download_screen.dart';
+import 'web_server_screen.dart';
 
 String storageSize(int bytes) {
   if (bytes < 0) return '暂不可用';
@@ -42,7 +44,102 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _listKey = GlobalKey<RemoteListState>();
   bool _busy = false;
+  bool _tokenBusy = false;
+  bool _taoguoConfigured = false;
+  String _taoguoHint = '未配置：详情与分集需要抖音授权令牌';
   String? _message;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTaoguoToken();
+  }
+
+  Future<void> _loadTaoguoToken() async {
+    if (!widget.repository.supportsSourceManagement) return;
+    try {
+      final status = await widget.repository.sourceToken('taoguo');
+      if (!mounted) return;
+      setState(() {
+        _taoguoConfigured = status['configured'] == true;
+        _taoguoHint = _taoguoTokenLabel(status);
+      });
+    } catch (_) {}
+  }
+
+  String _taoguoTokenLabel(Map<String, dynamic> status) {
+    if (status['configured'] != true) {
+      return '未配置：详情与分集需要抖音授权令牌';
+    }
+    if (status['hasAccessToken'] == true) return '已配置访问令牌';
+    if (status['hasRefreshToken'] == true) return '已配置刷新令牌，使用时自动续期';
+    return '已配置授权码，首次使用时自动换取令牌';
+  }
+
+  Future<void> _editTaoguoToken() async {
+    final controller = TextEditingController();
+    String? action;
+    try {
+      action = await showDialog<String>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('桃果令牌'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(_taoguoHint, style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                minLines: 3,
+                maxLines: 6,
+                decoration: const InputDecoration(
+                  labelText: '粘贴 accessToken / refreshToken / 授权码',
+                  hintText: '也可直接粘贴抖音返回的 JSON',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            if (_taoguoConfigured)
+              TextButton(
+                onPressed: () => Navigator.pop(context, 'clear'),
+                child: const Text('清除'),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, controller.text),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
+    if (action == null || !mounted) return;
+    setState(() => _tokenBusy = true);
+    try {
+      final status = action == 'clear'
+          ? await widget.repository.sourceToken('taoguo', clear: true)
+          : await widget.repository.sourceToken('taoguo', token: action);
+      if (!mounted) return;
+      setState(() {
+        _taoguoConfigured = status['configured'] == true;
+        _taoguoHint = _taoguoTokenLabel(status);
+        _message = action == 'clear' ? '桃果令牌已清除' : '桃果令牌已保存';
+      });
+    } catch (error) {
+      if (mounted) setState(() => _message = error.toString());
+    } finally {
+      if (mounted) setState(() => _tokenBusy = false);
+    }
+  }
 
   Future<void> _chooseTheme() async {
     if (AppLayout.isTelevision(context)) {
@@ -204,6 +301,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
       subtitle: '局域网自动同步追剧与推送播放',
       onPressed: () => openLanSync(context),
     ),
+    (
+      id: 'web',
+      icon: Icons.language_rounded,
+      title: '局域网网页版',
+      subtitle: '手机与电视用浏览器直接观看',
+      onPressed: () => Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => WebServerScreen(
+            repository: widget.repository,
+            store: widget.store,
+          ),
+        ),
+      ),
+    ),
+    (
+      id: 'remote-download',
+      icon: Icons.cloud_download_outlined,
+      title: '下载到电脑',
+      subtitle: '手机只下发任务，剧集存在电脑上',
+      onPressed: () => Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => const RemoteDownloadScreen(),
+        ),
+      ),
+    ),
     if (widget.repository.supportsSourceManagement)
       (
         id: 'sources',
@@ -359,6 +483,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => openLanSync(context),
               ),
+              ListTile(
+                key: const ValueKey('web-settings'),
+                leading: const Icon(Icons.language_rounded),
+                title: const Text('局域网网页版'),
+                subtitle: const Text('手机与电视用浏览器直接观看'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => WebServerScreen(
+                      repository: widget.repository,
+                      store: widget.store,
+                    ),
+                  ),
+                ),
+              ),
+              ListTile(
+                key: const ValueKey('remote-download-setting'),
+                leading: const Icon(Icons.cloud_download_outlined),
+                title: const Text('下载到电脑'),
+                subtitle: const Text('手机只下发任务，剧集存在电脑上'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => const RemoteDownloadScreen(),
+                  ),
+                ),
+              ),
               if (widget.repository.supportsSourceManagement)
                 ListTile(
                   leading: const Icon(Icons.dns_outlined),
@@ -374,6 +527,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ),
                   ),
+                ),
+              if (widget.repository.supportsSourceManagement)
+                ListTile(
+                  leading: const Icon(Icons.vpn_key_outlined),
+                  title: const Text('桃果令牌'),
+                  subtitle: Text(_taoguoHint),
+                  enabled: !_tokenBusy,
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _tokenBusy ? null : _editTaoguoToken,
                 ),
               ListTile(
                 key: const ValueKey('theme-setting'),

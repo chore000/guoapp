@@ -90,3 +90,19 @@ tasks.withType<JavaCompile>().configureEach {
         }
     }
 }
+
+// 显式声明插件工程依赖：Flutter 的自动注入在本项目里没有把插件 class 带进编译路径，
+// 这里兜底声明一次（Gradle 会去重，integration_test 属测试依赖，release 不需要）。
+dependencies {
+    add("implementation", project(":android_file_picker"))
+    add("implementation", project(":ffmpeg_kit_flutter_new_min_gpl"))
+    add("implementation", project(":flutter_foreground_task"))
+    add("implementation", project(":jni"))
+    add("implementation", project(":jni_flutter"))
+    add("implementation", project(":media_kit_libs_android_video"))
+    add("implementation", project(":media_kit_video"))
+    add("implementation", project(":nsd_android"))
+    add("implementation", project(":package_info_plus"))
+    add("implementation", project(":shared_preferences_android"))
+    add("implementation", project(":wakelock_plus"))
+}

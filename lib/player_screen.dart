@@ -20,6 +20,7 @@ import 'follow_state.dart';
 import 'local_store.dart';
 import 'models.dart';
 import 'playback_loader.dart';
+import 'remote_download.dart';
 import 'playback_preloader.dart';
 import 'playback_recovery.dart';
 import 'playback_preferences.dart';
@@ -648,6 +649,52 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
   }
 
+  /// 轮询片源准备进度：红果 H.266 需要先下载再转码，这一步最长要七八秒，
+  /// 有百分比比一直转圈更容易被用户接受。轮询失败或没有任务就安静跳过。
+  void Function() _watchTranscode(int index) {
+    if (index < 0 || index >= widget.detail.episodes.length) return () {};
+    final episode = widget.detail.episodes[index];
+    final ticket = _generation;
+    var stopped = false;
+    var busy = false;
+    Future<void> tick() async {
+      if (stopped || busy || _closed || !mounted || !_loading) return;
+      if (ticket != _generation) return;
+      busy = true;
+      try {
+        final status = await widget.repository.transcodeProgress(episode);
+        if (status == null || stopped || _closed || !mounted) return;
+        if (ticket != _generation || !_loading) return;
+        final state = '${status['state'] ?? ''}';
+        if (state != 'queued' && state != 'running') return;
+        final message = '${status['message'] ?? ''}'.trim();
+        final percent = intValue(status['percent']).clamp(0, 99);
+        if (!mounted) return;
+        setState(() {
+          _loadingMessage = message.isEmpty
+              ? '正在准备高清片源'
+              : percent > 0 && !message.contains('%')
+              ? '$message $percent%'
+              : message;
+        });
+      } catch (_) {
+        // 进度只是提示，取不到不影响播放。
+      } finally {
+        busy = false;
+      }
+    }
+
+    final timer = Timer.periodic(
+      const Duration(milliseconds: 700),
+      (_) => tick(),
+    );
+    unawaited(tick());
+    return () {
+      stopped = true;
+      timer.cancel();
+    };
+  }
+
   void _syncPreload() {
     if (_closed) return;
     if (!_preloadEnabled ||
@@ -908,6 +955,15 @@ class _PlayerScreenState extends State<PlayerScreen>
       widget.handoff?.fail('接收端已更换播放内容');
     }
     if (index != _index) _forceOnline = false;
+    // 远程模式下顺手让电脑准备当前集和下一集，手机不落盘。
+    unawaited(
+      RemotePlayback.prefetch(
+        widget.detail.drama,
+        widget.detail.episodes,
+        index,
+        quality: _requestedQuality,
+      ),
+    );
     final warmed =
         handoffPlan ??
         (recoveryAction == null && _preloadEnabled && !widget.localOnly
@@ -971,17 +1027,22 @@ class _PlayerScreenState extends State<PlayerScreen>
       if (_closed || ticket != _generation) {
         return;
       }
-      prepared = retained != null
-          ? await _loader.fallback(retained!)
-          : warmed != null
-          ? await _loader.use(warmed)
-          : await _loader.load(
-              widget.detail.drama,
-              widget.detail.episodes[index],
-              quality: _requestedQuality,
-              localOnly: widget.localOnly,
-              online: _forceOnline,
-            );
+      final watchTranscode = _watchTranscode(index);
+      try {
+        prepared = retained != null
+            ? await _loader.fallback(retained!)
+            : warmed != null
+            ? await _loader.use(warmed)
+            : await _loader.load(
+                widget.detail.drama,
+                widget.detail.episodes[index],
+                quality: _requestedQuality,
+                localOnly: widget.localOnly,
+                online: _forceOnline,
+              );
+      } finally {
+        watchTranscode();
+      }
       if (prepared == null) {
         return;
       }
@@ -1009,7 +1070,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                 'decryption_key=${plan.decryptionKey}',
             ].join(','),
           );
-          await platform.setProperty('network-timeout', '20');
+          await platform.setProperty('network-timeout', '8');
         }
         _plan = plan;
         installed = true;
@@ -1100,6 +1161,24 @@ class _PlayerScreenState extends State<PlayerScreen>
           _aspectRatio >= 1 &&
           MediaQuery.orientationOf(context) == Orientation.landscape);
 
+  /// window_manager 只在 titleBarStyle 非 normal 时才让窗口客户区铺满整屏，
+  /// 默认 normal 下即使 setFullScreen(true) 成功，Windows 原生标题栏依然保留。
+  Future<void> _applyWindowsFullscreen(bool fullscreen) async {
+    if (fullscreen) {
+      await windowManager.setTitleBarStyle(
+        TitleBarStyle.hidden,
+        windowButtonVisibility: false,
+      );
+      await windowManager.setFullScreen(true);
+      return;
+    }
+    await windowManager.setFullScreen(false);
+    await windowManager.setTitleBarStyle(
+      TitleBarStyle.normal,
+      windowButtonVisibility: true,
+    );
+  }
+
   Future<void> _rotate() async {
     if (_rotating || _television) {
       return;
@@ -1115,7 +1194,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     });
     try {
       if (Platform.isWindows) {
-        await windowManager.setFullScreen(fullscreen);
+        await _applyWindowsFullscreen(fullscreen);
       } else if (_mobile) {
         await (_orientationController?.setPlayback(
               this,
@@ -1131,6 +1210,19 @@ class _PlayerScreenState extends State<PlayerScreen>
             ));
       }
     } catch (_) {
+      if (Platform.isWindows) {
+        unawaited(
+          windowManager
+              .setFullScreen(false)
+              .then(
+                (_) => windowManager.setTitleBarStyle(
+                  TitleBarStyle.normal,
+                  windowButtonVisibility: true,
+                ),
+              )
+              .catchError((Object _) {}),
+        );
+      }
       if (mounted && !_closed) {
         setState(() {
           _fullscreen = previous;
@@ -1207,6 +1299,34 @@ class _PlayerScreenState extends State<PlayerScreen>
       _menuRevision.value++;
     } catch (_) {
       _notice('弹幕重试失败，请稍后再试');
+    }
+  }
+
+  bool get _canBatchDownload =>
+      widget.mediaId == null &&
+      widget.store.canDownload &&
+      widget.repository.supportsDownloads;
+
+  /// 观看页的批量下载：选择集数与画质后一次性入队，与详情页行为一致。
+  Future<void> _openBatchDownload() async {
+    if (!_canBatchDownload) {
+      _notice('当前用户或当前环境未开放本地下载');
+      return;
+    }
+    _interactions.cancel();
+    final selection = await Navigator.of(context).push<DownloadSelection>(
+      MaterialPageRoute(
+        builder: (_) => DownloadPicker(
+          detail: widget.detail,
+          preferences: widget.store.downloadPreferences,
+        ),
+      ),
+    );
+    if (selection == null || !mounted || _closed) return;
+    try {
+      await _submitDownloadSelection(selection);
+    } catch (error) {
+      _notice(error.toString());
     }
   }
 
@@ -1449,7 +1569,17 @@ class _PlayerScreenState extends State<PlayerScreen>
       }),
     );
     if (Platform.isWindows) {
-      unawaited(windowManager.setFullScreen(false));
+      unawaited(
+        windowManager
+            .setFullScreen(false)
+            .then(
+              (_) => windowManager.setTitleBarStyle(
+                TitleBarStyle.normal,
+                windowButtonVisibility: true,
+              ),
+            )
+            .catchError((Object _) {}),
+      );
     } else if (_mobile || _television && Platform.isAndroid) {
       unawaited(
         (_orientationController?.releasePlayback(this) ??
@@ -1649,6 +1779,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             danmakuEnabled: _danmakuEnabled,
             danmakuStatus: _danmaku.status,
             onEpisodes: () => _openPanel(PlayerMenuSection.episodes),
+            onDownload: _canBatchDownload ? _openBatchDownload : null,
             onSpeed: () => _openPanel(PlayerMenuSection.speed),
             onQuality: () => _openPanel(PlayerMenuSection.quality),
             onDanmaku: widget.detail.drama.source == 'hongguo'

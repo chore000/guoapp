@@ -29,6 +29,8 @@ type hongguoRankingContent struct {
 		Description string   `json:"description"`
 		EpisodeIDs  []string `json:"episodeVids"`
 		Cover       any      `json:"cover"`
+		Favorite    string   `json:"favoriteText"`
+		Like        string   `json:"likeText"`
 	} `json:"rankList"`
 	Pagination struct {
 		Page       int `json:"pageNum"`
@@ -95,7 +97,7 @@ func parseHongguoRanking(body string, board rankingBoard, page int) (rankingPage
 		if len(row.EpisodeIDs) > 0 {
 			drama.TotalEpisode = len(row.EpisodeIDs)
 		}
-		result.Items = append(result.Items, rankingItem{Rank: row.Rank, Drama: drama, Metric: row.Heat})
+		result.Items = append(result.Items, rankingItem{Rank: row.Rank, Drama: drama, Metric: row.Heat, Collects: row.Favorite, Likes: row.Like})
 	}
 	if len(result.Items) == 0 && result.HasMore {
 		return rankingPage{}, failure

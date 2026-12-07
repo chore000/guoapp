@@ -19,13 +19,32 @@ type rankingBoard struct {
 	Description string `json:"description"`
 	path        string
 	upstreamKey string
+	// 派生榜：不单独打接口，直接复用基础榜已抓到的条目做聚合排序。
+	deriveFrom  []string
+	deriveField string
+	// 题材榜：按标签筛出同一题材的剧，再按热度排序。
+	deriveGenre string
 }
+
+// hongguoGenres 是题材榜的取词表，顺序即出入口顺序。
+var hongguoGenres = []string{"都市", "逆袭", "爱情", "穿越", "玄幻", "脑洞"}
+
+// hongguoPopularBoards 是派生榜的数据来源：这四个榜覆盖了红果全部在榜短剧。
+var hongguoPopularBoards = []string{"hongguo-hot", "hongguo-real", "hongguo-comic", "hongguo-ai"}
 
 var rankingBoards = []rankingBoard{
 	{ID: "hongguo-hot", Source: sourceHongguo, Name: "总热播榜", Description: "红果观看、互动等综合热度；每日更新。", path: "hot-drama", upstreamKey: "hongguo"},
 	{ID: "hongguo-real", Source: sourceHongguo, Name: "真人剧榜", Description: "红果真人剧热播榜；每日更新。", path: "hot-real-drama", upstreamKey: "real"},
 	{ID: "hongguo-comic", Source: sourceHongguo, Name: "漫剧榜", Description: "红果漫剧热播榜；每日更新。", path: "hot-comic-drama", upstreamKey: "comic"},
 	{ID: "hongguo-ai", Source: sourceHongguo, Name: "AI剧榜", Description: "红果 AI 剧热播榜；每日更新。", path: "hot-ai-drama", upstreamKey: "ai"},
+	{ID: "hongguo-score", Source: sourceHongguo, Name: "口碑榜", Description: "四个热播榜里评分最高的剧，同分时看热度。", deriveFrom: hongguoPopularBoards, deriveField: "score"},
+	{ID: "hongguo-collect", Source: sourceHongguo, Name: "收藏榜", Description: "四个热播榜里收藏人数最多的剧。", deriveFrom: hongguoPopularBoards, deriveField: "collects"},
+	{ID: "hongguo-urban", Source: sourceHongguo, Name: "都市榜", Description: "四个热播榜里标签含都市的剧，按热度排序。", deriveFrom: hongguoPopularBoards, deriveGenre: "都市"},
+	{ID: "hongguo-comeback", Source: sourceHongguo, Name: "逆袭榜", Description: "四个热播榜里标签含逆袭的剧，按热度排序。", deriveFrom: hongguoPopularBoards, deriveGenre: "逆袭"},
+	{ID: "hongguo-romance", Source: sourceHongguo, Name: "爱情榜", Description: "四个热播榜里标签含爱情的剧，按热度排序。", deriveFrom: hongguoPopularBoards, deriveGenre: "爱情"},
+	{ID: "hongguo-cross", Source: sourceHongguo, Name: "穿越榜", Description: "四个热播榜里标签含穿越的剧，按热度排序。", deriveFrom: hongguoPopularBoards, deriveGenre: "穿越"},
+	{ID: "hongguo-fantasy", Source: sourceHongguo, Name: "玄幻榜", Description: "四个热播榜里标签含玄幻、修真、异能的剧，按热度排序。", deriveFrom: hongguoPopularBoards, deriveGenre: "玄幻"},
+	{ID: "hongguo-twist", Source: sourceHongguo, Name: "脑洞榜", Description: "四个热播榜里标签含脑洞、系统的剧，按热度排序。", deriveFrom: hongguoPopularBoards, deriveGenre: "脑洞"},
 	{ID: "huangdou-all", Source: sourceHuangdou, Name: "总榜", Description: "黄豆短剧总榜，保留站点返回的顺序。", upstreamKey: "all"},
 	{ID: "huangdou-mogai", Source: sourceHuangdou, Name: "魔改榜", Description: "黄豆站点魔改榜。", upstreamKey: "mogai"},
 	{ID: "huangdou-search", Source: sourceHuangdou, Name: "搜索榜", Description: "黄豆站点搜索榜。", upstreamKey: "search"},
@@ -44,6 +63,9 @@ type rankingItem struct {
 	Rank   int    `json:"rank"`
 	Drama  Drama  `json:"drama"`
 	Metric string `json:"metric,omitempty"`
+	// 红果榜单卡片自带收藏数与点赞数，派生榜按这两列排序时要用。
+	Collects string `json:"collects,omitempty"`
+	Likes    string `json:"likes,omitempty"`
 }
 
 type rankingPage struct {
@@ -163,6 +185,9 @@ func (d *Downloader) loadRankingPage(ctx context.Context, board rankingBoard, pa
 func (d *Downloader) fetchRankingPage(ctx context.Context, board rankingBoard, page int) (rankingPage, error) {
 	switch board.Source {
 	case sourceHongguo:
+		if len(board.deriveFrom) > 0 {
+			return d.fetchHongguoDerivedRanking(ctx, board, page)
+		}
 		return d.fetchHongguoRankingPage(ctx, board, page)
 	case sourceHuangdou:
 		var decoded any

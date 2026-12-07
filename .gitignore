@@ -43,3 +43,8 @@ macos/Flutter/GeneratedPluginRegistrant.swift
 macos/Runner/GeneratedPluginRegistrant.*
 ios/DuanjuCore/*.xcframework/
 **/xcuserdata/
+
+# 随包 ffmpeg（64MB，不入库）
+native/tools/ffmpeg.exe
+# ByteVC2 转码器（31MB，由 ffmpeg-bvc2 构建产出后放入，不入库）
+vendor/bytevc2/ffmpeg.exe

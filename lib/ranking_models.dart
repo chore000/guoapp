@@ -16,7 +16,15 @@ class RankingBoard {
     'hongguo-hot' ||
     'hongguo-real' ||
     'hongguo-comic' ||
-    'hongguo-ai' => 'hongguo',
+    'hongguo-ai' ||
+    'hongguo-score' ||
+    'hongguo-collect' ||
+    'hongguo-urban' ||
+    'hongguo-comeback' ||
+    'hongguo-romance' ||
+    'hongguo-cross' ||
+    'hongguo-fantasy' ||
+    'hongguo-twist' => 'hongguo',
     'huangdou-all' ||
     'huangdou-mogai' ||
     'huangdou-search' ||

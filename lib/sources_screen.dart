@@ -7,6 +7,7 @@ import 'core_bridge.dart';
 import 'local_store.dart';
 import 'models.dart';
 import 'remote_widgets.dart';
+import 'source_reachability.dart';
 import 'source_status.dart';
 
 String sourceTimestamp(DateTime? value) {
@@ -40,6 +41,8 @@ class _SourcesScreenState extends State<SourcesScreen> {
   final _pending = <String>{};
   final _revisions = <String, int>{};
   final _expandedHealth = <String>{};
+  SourceHealthReport _health = SourceHealthReport.empty;
+  bool _sweeping = false;
   Timer? _timer;
   bool _polling = false;
   int _ticks = 0;
@@ -73,6 +76,7 @@ class _SourcesScreenState extends State<SourcesScreen> {
     _polling = true;
     final epoch = widget.store.profileEpoch;
     try {
+      unawaited(_loadHealth());
       await Future.wait([
         for (final source in widget.store.sources)
           (() async {
@@ -99,6 +103,38 @@ class _SourcesScreenState extends State<SourcesScreen> {
       ]);
     } finally {
       _polling = false;
+    }
+  }
+
+  Future<void> _loadHealth() async {
+    try {
+      final report = await widget.repository.sourceHealth();
+      if (!mounted) return;
+      setState(() => _health = report);
+    } catch (_) {
+      // 巡检只是辅助信息，失败不该打断站源管理页。
+    }
+  }
+
+  Future<void> _sweepHealth() async {
+    if (_sweeping) return;
+    setState(() => _sweeping = true);
+    try {
+      final report = await widget.repository.sourceHealth(refresh: true);
+      if (!mounted) return;
+      setState(() => _health = report);
+      final count = report.unusableSources.length;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(count == 0 ? '全部站源入口正常' : '$count 个站源入口不可达')),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('探测失败：$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _sweeping = false);
     }
   }
 
@@ -168,15 +204,44 @@ class _SourcesScreenState extends State<SourcesScreen> {
         ..sort((a, b) {
           final aFirst = a.id == widget.initialSource ? 0 : 1;
           final bFirst = b.id == widget.initialSource ? 0 : 1;
-          return aFirst.compareTo(bFirst);
+          if (aFirst != bFirst) return aFirst.compareTo(bFirst);
+          // 入口不可达的沉到末尾，避免用户先去点死源。
+          final aDead = (_health[a.id]?.unavailable ?? false) ? 1 : 0;
+          final bDead = (_health[b.id]?.unavailable ?? false) ? 1 : 0;
+          return aDead.compareTo(bDead);
         });
       final viewPaddingBottom = MediaQuery.viewPaddingOf(context).bottom;
       final paddingBottom = MediaQuery.paddingOf(context).bottom;
       final bottomInset = viewPaddingBottom > paddingBottom
           ? viewPaddingBottom
           : paddingBottom;
+      final unavailable = [
+        for (final id in _health.unusableSources) SourceSite.byId(id).name,
+      ];
       return Scaffold(
-        appBar: AppBar(title: const Text('站源管理')),
+        appBar: AppBar(
+          title: const Text('站源管理'),
+          actions: [
+            if (_sweeping)
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Center(
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+              )
+            else
+              IconButton(
+                key: const ValueKey('sweep-source-health'),
+                tooltip: '重新探测入口',
+                onPressed: _sweepHealth,
+                icon: const Icon(Icons.radar_rounded),
+              ),
+          ],
+        ),
         body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 960),
@@ -191,6 +256,31 @@ class _SourcesScreenState extends State<SourcesScreen> {
                       '各站源可分别更新和检测。更新会查找新剧、继续加载一页历史内容，并分批补齐资料；离开此页后任务继续。',
                     ),
                   ),
+                  if (unavailable.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: Card(
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.errorContainer.withValues(alpha: 0.5),
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(Icons.warning_amber_rounded),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  '${unavailable.join('、')} 的入口当前不可达，可能无法加载内容。'
+                                  '已自动排到列表末尾，可点右上角重新探测。',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   if (sources.isEmpty)
                     const Padding(
                       padding: EdgeInsets.all(24),
@@ -262,6 +352,35 @@ class _SourcesScreenState extends State<SourcesScreen> {
             ),
             const SizedBox(height: 8),
             Text('最近更新：${sourceTimestamp(status?.updatedAt)}'),
+            if (_health[source.id] != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(
+                  children: [
+                    Icon(
+                      _health[source.id]!.unavailable
+                          ? Icons.error_outline
+                          : Icons.check_circle_outline,
+                      size: 16,
+                      color: _health[source.id]!.unavailable
+                          ? colors.error
+                          : colors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${_health[source.id]!.label}'
+                        '${_health[source.id]!.detail.isEmpty ? '' : ' · ${_health[source.id]!.detail}'}',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: _health[source.id]!.unavailable
+                              ? colors.error
+                              : null,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (status != null && status.count > 0)
               Text(
                 '已加载至第 ${status.page} 页${status.hasMore ? ' · 可继续加载' : ' · 当前分页已加载完'}',

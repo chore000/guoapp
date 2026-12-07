@@ -38,6 +38,7 @@ class PlayerControls extends StatefulWidget {
     this.onRetryDanmaku,
     this.onPush,
     this.onPictureInPicture,
+    this.onDownload,
     this.enhancement,
   });
 
@@ -68,6 +69,7 @@ class PlayerControls extends StatefulWidget {
   final Future<void> Function()? onRetryDanmaku;
   final Future<void> Function()? onPush;
   final Future<void> Function()? onPictureInPicture;
+  final Future<void> Function()? onDownload;
   final VideoEnhancementController? enhancement;
 
   @override
@@ -779,6 +781,15 @@ class _PlayerControlsState extends State<PlayerControls> {
           icon: Icons.grid_view_rounded,
           onPressed: widget.enabled ? () => _panel(widget.onEpisodes) : null,
         ),
+      if (widget.onDownload != null)
+        _toolIcon(
+          key: const ValueKey('player-download'),
+          tooltip: '批量下载',
+          icon: Icons.download_rounded,
+          onPressed: widget.enabled
+              ? () => _panel(widget.onDownload!)
+              : null,
+        ),
       if (showCompare) _enhancementCompareButton(),
       if (showVolume)
         _toolIcon(
@@ -839,6 +850,15 @@ class _PlayerControlsState extends State<PlayerControls> {
           tooltip: '选集',
           icon: Icons.grid_view_rounded,
           onPressed: widget.enabled ? () => _panel(widget.onEpisodes) : null,
+        ),
+      if (fullscreen && widget.onDownload != null)
+        _toolIcon(
+          key: const ValueKey('player-download'),
+          tooltip: '批量下载',
+          icon: Icons.download_rounded,
+          onPressed: widget.enabled
+              ? () => _panel(widget.onDownload!)
+              : null,
         ),
       if (widget.onPictureInPicture != null)
         _toolIcon(

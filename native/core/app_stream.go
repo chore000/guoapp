@@ -33,11 +33,48 @@ type nativeStreamSession struct {
 	credentials *providerMediaCredentials
 	mu          sync.Mutex
 	assets      map[string]nativeStreamAsset
-	referer     string
-	key         []byte
-	ctx         context.Context
-	cancel      context.CancelFunc
-	lastUsed    time.Time
+	// 同一集的其他 CDN 节点：某个节点卡住或连不上时换节点续传。
+	fallbacks []string
+	failed    map[string]time.Time
+	referer   string
+	key       []byte
+	ctx       context.Context
+	cancel    context.CancelFunc
+	lastUsed  time.Time
+}
+
+var (
+	nativeMediaAttemptTimeout = 6 * time.Second
+	nativeMediaAttemptLimit   = 3
+	nativeMediaIdleTimeout    = 12 * time.Second
+	nativeMediaFailedCooldown = 5 * time.Minute
+)
+
+// nativeIdleBody 在两次读到数据之间计时，超时即取消请求，
+// 避免上游节点半死（TCP 卡住）时播放器一直干等。
+type nativeIdleBody struct {
+	body    io.ReadCloser
+	timer   *time.Timer
+	timeout time.Duration
+}
+
+func newNativeIdleBody(body io.ReadCloser, timeout time.Duration, onIdle func()) *nativeIdleBody {
+	reader := &nativeIdleBody{body: body, timeout: timeout}
+	reader.timer = time.AfterFunc(timeout, onIdle)
+	return reader
+}
+
+func (reader *nativeIdleBody) Read(buffer []byte) (int, error) {
+	read, err := reader.body.Read(buffer)
+	if read > 0 {
+		reader.timer.Reset(reader.timeout)
+	}
+	return read, err
+}
+
+func (reader *nativeIdleBody) Close() error {
+	reader.timer.Stop()
+	return reader.body.Close()
 }
 
 type nativeStreamServer struct {
@@ -69,13 +106,18 @@ func newNativeStreamServer(d *Downloader) (*nativeStreamServer, error) {
 }
 
 func (stream *nativeStreamServer) nativeOpen(media providerMedia) (string, string) {
+	return stream.nativeOpenWithFallbacks(media, nil)
+}
+
+// nativeOpenWithFallbacks 额外登记同一集的其他线路地址，供节点故障时切换。
+func (stream *nativeStreamServer) nativeOpenWithFallbacks(media providerMedia, extras []providerMedia) (string, string) {
 	tokenBytes := make([]byte, 24)
 	if _, err := rand.Read(tokenBytes); err != nil {
 		panic(err)
 	}
 	token := hex.EncodeToString(tokenBytes)
 	ctx, cancel := context.WithCancel(providerMediaContext(context.Background(), media.credentials))
-	session := &nativeStreamSession{assets: map[string]nativeStreamAsset{}, referer: media.Referer, key: media.HLSKey, ctx: ctx, cancel: cancel, lastUsed: time.Now(), credentials: media.credentials}
+	session := &nativeStreamSession{assets: map[string]nativeStreamAsset{}, fallbacks: nativeFallbackAddresses(media.URL, extras), failed: map[string]time.Time{}, referer: media.Referer, key: media.HLSKey, ctx: ctx, cancel: cancel, lastUsed: time.Now(), credentials: media.credentials}
 	stream.mu.Lock()
 	for id, old := range stream.sessions {
 		if time.Since(old.lastUsed) > 10*time.Minute {
@@ -120,6 +162,75 @@ func (stream *nativeStreamServer) nativeRelease(token string) {
 		delete(stream.sessions, token)
 	}
 	stream.mu.Unlock()
+}
+
+// nativeFallbackAddresses 收集同一集的其他线路地址：其他域名优先，同域的其他路径其次。
+func nativeFallbackAddresses(primary string, extras []providerMedia) []string {
+	primaryHost := hostOfAddress(primary)
+	var differentHost, sameHost []string
+	seen := map[string]bool{primary: true}
+	for _, extra := range extras {
+		address := strings.TrimSpace(extra.URL)
+		if address == "" || seen[address] || !isProviderHTTPMediaURL(address) {
+			continue
+		}
+		seen[address] = true
+		if host := hostOfAddress(address); host != "" && host != primaryHost {
+			differentHost = append(differentHost, address)
+			continue
+		}
+		sameHost = append(sameHost, address)
+	}
+	return append(differentHost, sameHost...)
+}
+
+func hostOfAddress(address string) string {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	return parsed.Hostname()
+}
+
+// candidateAddresses 返回本次可尝试的节点：首选地址在前，冷却中的失败节点跳过。
+func (session *nativeStreamSession) candidateAddresses(primary string) []string {
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	candidates := []string{primary}
+	for _, address := range session.fallbacks {
+		if address == primary {
+			continue
+		}
+		if failedAt, found := session.failed[address]; found && time.Since(failedAt) < nativeMediaFailedCooldown {
+			continue
+		}
+		candidates = append(candidates, address)
+	}
+	if len(candidates) > nativeMediaAttemptLimit {
+		candidates = candidates[:nativeMediaAttemptLimit]
+	}
+	return candidates
+}
+
+func (session *nativeStreamSession) markAddressFailed(address string) {
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if session.failed == nil {
+		session.failed = map[string]time.Time{}
+	}
+	session.failed[address] = time.Now()
+}
+
+// promoteAddress 记住可用节点，后续分段请求直接从该节点续传。
+func (session *nativeStreamSession) promoteAddress(id, address string) {
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	current, found := session.assets[id]
+	if !found || current.address == address {
+		return
+	}
+	current.address = address
+	session.assets[id] = current
 }
 
 func (stream *nativeStreamServer) nativeAsset(token string, session *nativeStreamSession, asset nativeStreamAsset) string {
@@ -276,40 +387,77 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 		}
 		return
 	}
-	upstream, err := http.NewRequestWithContext(ctx, request.Method, asset.address, nil)
-	if err != nil {
-		http.Error(writer, "媒体地址无效", http.StatusBadGateway)
-		return
-	}
-	upstream.Header.Set("User-Agent", userAgent)
-	upstream.Header.Set("Referer", session.referer)
-	for _, name := range []string{"Range", "If-Range"} {
-		if value := request.Header.Get(name); value != "" {
-			upstream.Header.Set(name, value)
+	candidates := session.candidateAddresses(asset.address)
+	var response *http.Response
+	var upstream *http.Request
+	workingAddress := asset.address
+	var lastErr error
+	var lastStatus int
+	for _, candidate := range candidates {
+		attempt, err := http.NewRequestWithContext(ctx, request.Method, candidate, nil)
+		if err != nil {
+			lastErr = err
+			continue
 		}
+		attempt.Header.Set("User-Agent", userAgent)
+		attempt.Header.Set("Referer", session.referer)
+		for _, name := range []string{"Range", "If-Range"} {
+			if value := request.Header.Get(name); value != "" {
+				attempt.Header.Set(name, value)
+			}
+		}
+		attemptCtx, attemptCancel := context.WithCancel(ctx)
+		defer attemptCancel()
+		timer := time.AfterFunc(nativeMediaAttemptTimeout, attemptCancel)
+		attempted, err := stream.nativeRequest(attempt.WithContext(attemptCtx))
+		timer.Stop()
+		if err != nil {
+			attemptCancel()
+			session.markAddressFailed(candidate)
+			lastErr = err
+			continue
+		}
+		if attempted.StatusCode >= 500 {
+			_, _ = io.Copy(io.Discard, io.LimitReader(attempted.Body, 8<<10))
+			attempted.Body.Close()
+			attemptCancel()
+			session.markAddressFailed(candidate)
+			lastStatus = attempted.StatusCode
+			lastErr = fmt.Errorf("上游返回 HTTP %d", attempted.StatusCode)
+			continue
+		}
+		response, upstream, workingAddress = attempted, attempt, candidate
+		break
 	}
-	response, err := stream.nativeRequest(upstream)
-	if err != nil {
-		errStr := err.Error()
+	if response == nil {
+		message := "上游媒体节点无响应"
+		if lastErr != nil {
+			message = lastErr.Error()
+		}
 		if stream.downloader != nil {
 			stream.downloader.recordDiagnostic(diagnosticEvent{
-				Event:   "stream_upstream_error",
-				Host:    upstream.URL.Host,
-				Message: fmt.Sprintf("代理上游媒体失败: %v, url: %s", err, asset.address),
+				Event:      "stream_upstream_error",
+				Host:       hostOfAddress(asset.address),
+				HTTPStatus: lastStatus,
+				Message:    fmt.Sprintf("代理上游媒体失败（已尝试 %d 个节点）: %s, url: %s", len(candidates), message, asset.address),
 			})
 		}
-		writer.Header().Set("X-App-Error", errStr)
-		http.Error(writer, fmt.Sprintf("读取媒体失败: %v", err), http.StatusBadGateway)
+		writer.Header().Set("X-App-Error", message)
+		http.Error(writer, fmt.Sprintf("读取媒体失败: %s", message), http.StatusBadGateway)
 		return
 	}
 	defer response.Body.Close()
+	if workingAddress != asset.address {
+		asset.address = workingAddress
+		session.promoteAddress(parts[1], workingAddress)
+	}
 	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusPartialContent {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
 		err := stream.downloader.catalogResponseError(upstream, response, body)
 		errStr := err.Error()
 		stream.downloader.recordDiagnostic(diagnosticEvent{
 			Event:      "stream_upstream_status",
-			Host:       upstream.URL.Host,
+			Host:       hostOfAddress(workingAddress),
 			HTTPStatus: response.StatusCode,
 			Message:    fmt.Sprintf("上游返回错误状态: %d, err: %v", response.StatusCode, err),
 		})
@@ -323,7 +471,9 @@ func (stream *nativeStreamServer) nativeServe(writer http.ResponseWriter, reques
 		finalURL = response.Request.URL
 	}
 	playlist := strings.Contains(asset.contentType, "mpegurl") || strings.Contains(contentType, "mpegurl") || strings.HasSuffix(strings.ToLower(finalURL.Path), ".m3u8") || strings.Contains(strings.ToLower(finalURL.String()), "m3u8") || len(session.key) > 0
-	reader := bufio.NewReader(response.Body)
+	body := newNativeIdleBody(response.Body, nativeMediaIdleTimeout, cancel)
+	defer body.Close()
+	reader := bufio.NewReader(body)
 	if !playlist && request.Method == http.MethodGet {
 		peek, _ := reader.Peek(512)
 		if strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(string(peek), "\ufeff")), "#EXTM3U") {

@@ -9,11 +9,13 @@ import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 import 'models.dart';
+import 'remote_download.dart';
 import 'danmaku_models.dart';
 import 'background_downloads.dart';
 import 'local_store.dart';
 import 'app_build.dart';
 import 'source_status.dart';
+import 'source_reachability.dart';
 import 'ranking_models.dart';
 import 'cover_decoder.dart';
 import 'catalog_updates.dart';
@@ -82,6 +84,10 @@ abstract class AppRepository {
     String command,
     Map<String, dynamic> payload,
   ) async => throw AppFailure('当前环境不支持设备互联');
+  Future<Map<String, dynamic>> webServer(
+    String command,
+    Map<String, dynamic> payload,
+  ) async => throw AppFailure('当前环境不支持局域网网页版');
   Future<PlaybackPlan?> prepareHandoff(
     Drama drama,
     Episode episode, {
@@ -135,6 +141,15 @@ abstract class AppRepository {
   }) async => throw AppFailure('当前环境不支持站源管理');
   Future<SourceStatus> cancelSourceJob(String source) async =>
       throw AppFailure('当前环境不支持站源管理');
+  /// 站源令牌：token 为空且 clear 为假时读取状态。
+  Future<Map<String, dynamic>> sourceToken(
+    String source, {
+    String? token,
+    bool clear = false,
+  }) async => throw AppFailure('当前环境不支持站源令牌配置');
+  /// 站源入口巡检结论；refresh 为真时同步重探一轮。
+  Future<SourceHealthReport> sourceHealth({bool refresh = false}) async =>
+      SourceHealthReport.empty;
   Future<List<String>> suggestions(String query) async => const [];
   Future<Map<String, dynamic>> storage() async => {};
   Future<String> downloadDirectory() async =>
@@ -192,6 +207,10 @@ abstract class AppRepository {
   Future<String> cover(Drama drama, {bool force = false});
   Future<DramaDetail> detail(Drama drama);
   Future<PlaybackPlan> resolve(Drama drama, Episode episode, {int quality = 0});
+
+  /// 查询某集的片源准备进度（目前只有红果 H.266 需要转码）。
+  /// 没有进度信息时返回 null；进度只用于提示文案，失败不应影响播放。
+  Future<Map<String, dynamic>?> transcodeProgress(Episode episode) async => null;
   Future<PlaybackPlan> fallback(PlaybackPlan current);
   Future<void> cancelPlayback();
   Future<void> release(String session);
@@ -211,6 +230,12 @@ class NativeRepository extends AppRepository {
     String command,
     Map<String, dynamic> payload,
   ) => _call({'action': 'lan', 'command': command, 'lan': payload});
+
+  @override
+  Future<Map<String, dynamic>> webServer(
+    String command,
+    Map<String, dynamic> payload,
+  ) => _call({'action': 'web', 'command': command, 'web': payload});
 
   @override
   Future<PlaybackPlan?> prepareHandoff(
@@ -323,7 +348,8 @@ class NativeRepository extends AppRepository {
     required int durationMs,
   }) async {
     _authorize('hongguo');
-    if (plan.local || plan.session.isEmpty || plan.danmakuId.isEmpty) {
+    // 本地文件同样带弹幕：会话与集号由后端在解析本地计划时下发。
+    if (plan.session.isEmpty || plan.danmakuId.isEmpty) {
       throw AppFailure('本集暂不支持弹幕');
     }
     return DanmakuPage.fromJson(
@@ -413,6 +439,27 @@ class NativeRepository extends AppRepository {
   Future<SourceStatus> sourceStatus(String source) async =>
       SourceStatus.fromJson(
         await _call({'action': 'sourceStatus', 'source': source}),
+      );
+
+  @override
+  Future<Map<String, dynamic>> sourceToken(
+    String source, {
+    String? token,
+    bool clear = false,
+  }) => _call({
+    'action': 'sourceToken',
+    'source': source,
+    'command': clear ? 'clear' : (token == null ? 'status' : 'save'),
+    'token': ?token,
+  });
+
+  @override
+  Future<SourceHealthReport> sourceHealth({bool refresh = false}) async =>
+      SourceHealthReport.fromJson(
+        await _call({
+          'action': 'sourceHealth',
+          'command': refresh ? 'refresh' : '',
+        }),
       );
 
   @override
@@ -729,16 +776,43 @@ class NativeRepository extends AppRepository {
     Drama drama,
     Episode episode, {
     int quality = 0,
-  }) async => PlaybackPlan.fromJson(
-    await _call({
-      'action': 'resolve',
-      'drama': drama.toJson(),
-      'chapter': episode.raw,
-      'index': episode.number,
-      'quality': quality,
-      'sequence': ++_playbackSequence,
-    }),
-  );
+  }) async {
+    // 开了「下载到电脑」且电脑在线，就播电脑准备好的流；
+    // 电脑不在线则退回手机自己取流，不让用户卡在错误页。
+    if (await RemotePlayback.reachable()) {
+      try {
+        return await RemotePlayback.resolve(drama, episode, quality: quality);
+      } on AppFailure {
+        // 落到下面的本机取源
+      }
+    }
+    return PlaybackPlan.fromJson(
+      await _call({
+        'action': 'resolve',
+        'drama': drama.toJson(),
+        'chapter': episode.raw,
+        'index': episode.number,
+        'quality': quality,
+        'sequence': ++_playbackSequence,
+      }),
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>?> transcodeProgress(Episode episode) async {
+    try {
+      final data = await _call({
+        'action': 'transcodeStatus',
+        'chapter': episode.raw,
+      });
+      final state = '${data['state'] ?? ''}';
+      if (state.isEmpty || state == 'missing') return null;
+      return data;
+    } on AppFailure {
+      return null;
+    }
+  }
+
   @override
   Future<PlaybackPlan> fallback(PlaybackPlan current) async =>
       PlaybackPlan.fromJson(
@@ -776,6 +850,10 @@ class NativeRepository extends AppRepository {
     List<Episode> episodes, {
     int quality = 0,
   }) async {
+    // 开了「下载到电脑」就只下发任务，手机本机不排队列、不占空间。
+    if (await RemoteDownloadSettings.ready()) {
+      return RemoteDownloadClient.enqueue(detail.drama, episodes, quality: quality);
+    }
     _authorize(detail.drama.source, download: true);
     final epoch = access?.profileEpoch;
     await BackgroundDownloads.ensureStarted();
@@ -885,17 +963,27 @@ class NativeRepository extends AppRepository {
     Drama drama,
     Episode episode, {
     int quality = 0,
-  }) async => PlaybackPlan.fromJson(
-    await _call({
-      'action': 'resolve',
-      'drama': drama.toJson(),
-      'chapter': episode.raw,
-      'index': episode.number,
-      'quality': quality,
-      'force': true,
-      'sequence': ++_playbackSequence,
-    }),
-  );
+  }) async {
+    // 开了「下载到电脑」且电脑在线，就播电脑准备好的流：手机不取源、不落盘。
+    if (await RemotePlayback.reachable()) {
+      try {
+        return await RemotePlayback.resolve(drama, episode, quality: quality);
+      } on AppFailure {
+        // 电脑临时不可用就退回本机取源
+      }
+    }
+    return PlaybackPlan.fromJson(
+      await _call({
+        'action': 'resolve',
+        'drama': drama.toJson(),
+        'chapter': episode.raw,
+        'index': episode.number,
+        'quality': quality,
+        'force': true,
+        'sequence': ++_playbackSequence,
+      }),
+    );
+  }
 
   @override
   Future<void> release(String session) async {

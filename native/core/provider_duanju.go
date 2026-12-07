@@ -19,6 +19,15 @@ const (
 	sourceFaguo   = "faguo"
 	sourcePiguo   = "piguo"
 	sourceWuguo   = "wuguo"
+	sourceTaoguo  = "taoguo"
+
+	// 红桃视频：自建后端 api.wyynxr.cn，与桃果（红桃短剧）的芒果/字节链路无关。
+	sourceHongtaoVideo = "hongtao-video"
+
+	// 通用 maccms 采集接口站：一个实现通吃，新增站点只加一条 catalog 记录。
+	sourceLiangzi = "liangzi"
+	sourceBaofeng = "baofeng"
+	sourceWujin   = "wujin"
 
 	duanjuMaxBodyBytes = 8 * 1024 * 1024
 	duanjuUserAgent    = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -41,6 +50,13 @@ var (
 	faguoBaseURL    = "https://www.xzyx168.com"
 	piguoBaseURL    = "https://ptt.red"
 	wuguoBaseURL    = "https://www.duanju55.com"
+	taoguoBaseURL   = "https://sspapi.mangolm.com"
+
+	hongtaoBaseURL = "https://api.wyynxr.cn"
+
+	liangziBaseURL = "http://cj.lziapi.com"
+	baofengBaseURL = "https://bfzyapi.com"
+	wujinBaseURL   = "https://api.wujinapi.me"
 )
 
 type duanjuSourceSpec struct {
@@ -68,6 +84,11 @@ var duanjuProviderCatalog = []duanjuSourceSpec{
 	{ID: sourceFaguo, Name: "发果", Base: faguoBaseURL, Kind: "maccms", Searcher: true, Paged: true},
 	{ID: sourcePiguo, Name: "皮果", Base: piguoBaseURL, Kind: "maccms", Searcher: true, Paged: true, Browser: true},
 	{ID: sourceWuguo, Name: "伍果", Base: wuguoBaseURL, Kind: "maccms", Searcher: true, Paged: true},
+	{ID: sourceTaoguo, Name: "桃果", Base: taoguoBaseURL, Kind: "api", Searcher: true, Paged: true},
+	{ID: sourceHongtaoVideo, Name: "红桃视频", Base: hongtaoBaseURL, Kind: "api", Searcher: true, Paged: true},
+	{ID: sourceLiangzi, Name: "量子短剧", Base: liangziBaseURL, Kind: "maccmsApi", Searcher: true, Paged: true},
+	{ID: sourceBaofeng, Name: "暴风短剧", Base: baofengBaseURL, Kind: "maccmsApi", Searcher: true, Paged: true},
+	{ID: sourceWujin, Name: "无尽短剧", Base: wujinBaseURL, Kind: "maccmsApi", Searcher: true, Paged: true},
 }
 
 var duanjuMarkupPattern = regexp.MustCompile(`<[^>]{1,80}>`)
@@ -101,6 +122,13 @@ var duanjuSourceAliases = map[string]string{
 	"faguo": "faguo", "168": sourceFaguo, "xzyx168": sourceFaguo, "www.xzyx168.com": sourceFaguo,
 	"piguo": "piguo", "ptt": sourcePiguo, "ptt.red": sourcePiguo,
 	"wuguo": "wuguo", "wuwu": sourceWuguo, "五五": sourceWuguo, "www.duanju55.com": sourceWuguo,
+	"taoguo": sourceTaoguo, "hongtao": sourceTaoguo, "红桃": sourceTaoguo, "红桃短剧": sourceTaoguo,
+	"sspapi.mangolm.com": sourceTaoguo, "mangolm": sourceTaoguo,
+	"hongtao-video": sourceHongtaoVideo, "htvideo": sourceHongtaoVideo, "红桃视频": sourceHongtaoVideo,
+	"api.wyynxr.cn": sourceHongtaoVideo, "wyynxr": sourceHongtaoVideo,
+	"liangzi": sourceLiangzi, "liangziapi": sourceLiangzi, "cj.lziapi.com": sourceLiangzi,
+	"baofeng": sourceBaofeng, "bfzyapi": sourceBaofeng, "bfzyapi.com": sourceBaofeng,
+	"wujin": sourceWujin, "wujinapi": sourceWujin, "api.wujinapi.me": sourceWujin,
 }
 
 var duanjuSourcesByName = func() map[string]duanjuSourceSpec {
@@ -139,6 +167,31 @@ func (d *Downloader) duanjuBaseURL(source string) string {
 	return strings.TrimRight(spec.Base, "/")
 }
 
+// 采集站镜像：主域被墙或换域名时按顺序回落，只收录实测可用的地址。
+var duanjuBaseMirrors = map[string][]string{
+	sourceWujin: {"https://api.wujinapi.com"},
+}
+
+// duanjuBaseURLCandidates 返回可用基址列表：主域在前，其次是内置镜像。
+// 用户单独配置了地址时只用配置值，避免把请求打到未经确认的站点。
+func (d *Downloader) duanjuBaseURLCandidates(source string) []string {
+	primary := d.duanjuBaseURL(source)
+	if primary == "" {
+		return nil
+	}
+	candidates := []string{primary}
+	if d.providerHosts[canonicalProviderSource(source)] != "" {
+		return candidates
+	}
+	for _, mirror := range duanjuBaseMirrors[canonicalProviderSource(source)] {
+		mirror = strings.TrimRight(mirror, "/")
+		if mirror != "" && mirror != primary {
+			candidates = append(candidates, mirror)
+		}
+	}
+	return candidates
+}
+
 func duanjuSourceForHost(host string) string {
 	host = strings.ToLower(strings.TrimSpace(host))
 	switch {
@@ -166,6 +219,16 @@ func duanjuSourceForHost(host string) string {
 		return sourcePiguo
 	case host == "www.duanju55.com" || host == "duanju55.com":
 		return sourceWuguo
+	case host == "sspapi.mangolm.com" || host == "root.mangolm.com":
+		return sourceTaoguo
+	case host == "api.wyynxr.cn":
+		return sourceHongtaoVideo
+	case host == "cj.lziapi.com":
+		return sourceLiangzi
+	case host == "bfzyapi.com":
+		return sourceBaofeng
+	case host == "api.wujinapi.me" || host == "api.wujinapi.com":
+		return sourceWujin
 	default:
 		return ""
 	}

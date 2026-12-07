@@ -85,7 +85,8 @@ func TestHongguoDanmakuCacheAndConcurrentRequests(t *testing.T) {
 	d := rankingTestDownloader(t, func(request *http.Request) (*http.Response, error) {
 		count := calls.Add(1)
 		if request.URL.Path == "/novel/player/video_detail/v1/" {
-			if request.Header.Get("X-Argus") != "" || request.Header.Get("X-Ladon") != "" || request.Header.Get("Comment-Source") != "" {
+			// X-Argus / X-Ladon 是所有 App 请求都带的短签，只有评论专有的头不能串过来。
+			if request.Header.Get("Comment-Source") != "" || request.Header.Get("Server-Channel") != "" || request.Header.Get("X-Gorgon") == "" {
 				t.Error("comment signatures leaked into the regular player request")
 			}
 			return rankingHTTPResponse(request, 200, `{"code":0}`), nil

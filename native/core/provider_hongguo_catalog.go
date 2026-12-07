@@ -66,9 +66,11 @@ func (downloader *Downloader) fetchHongguoAppCatalogCategory(ctx context.Context
 		pageLimit = 200
 	}
 	headLimit := min(pageLimit, 3)
-	roundLimit := pageLimit
+	// 交互翻页只翻一轮：App 目录一次下发 18 条，正好是一屏；把 MaxPagesPerSort 当轮数
+	// 会让首屏一次拉满 50 轮（三个场景共 150 次请求）。整库更新才按配置批量翻页。
+	roundLimit := 1
 	if update {
-		roundLimit += headLimit
+		roundLimit = pageLimit + headLimit
 	}
 	type feedScan struct {
 		cursor hongguoCatalogCursor

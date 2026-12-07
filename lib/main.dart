@@ -119,6 +119,7 @@ class _AppBootstrapState extends State<AppBootstrap>
           store = LocalStore(preferences);
           repository.access = store;
           MediaLibrary.attach(repository, store!);
+          unawaited(_startWebServer(store!));
           LanController.current?.dispose();
           final link = LanController(
             repository,
@@ -174,6 +175,18 @@ class _AppBootstrapState extends State<AppBootstrap>
           error = failure;
         });
       }
+    }
+  }
+
+  Future<void> _startWebServer(LocalStore store) async {
+    if (!store.webServerEnabled) return;
+    try {
+      await repository.webServer('start', {
+        'port': store.webServerPort,
+        'token': store.webServerToken,
+      });
+    } catch (_) {
+      // 网页服务失败不影响主流程，用户可在设置页手动启动。
     }
   }
 

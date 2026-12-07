@@ -30,15 +30,23 @@ type hongguoCatalogCursor struct {
 }
 
 type hongguoCatalogState struct {
-	Version   int                             `json:"version"`
-	DeviceID  string                          `json:"deviceId"`
-	InstallID string                          `json:"installId"`
-	Feeds     map[string]hongguoCatalogCursor `json:"feeds"`
+	Version   int    `json:"version"`
+	DeviceID  string `json:"deviceId"`
+	InstallID string `json:"installId"`
+	// 取流接口使用的设备标识，与目录接口分离（iid 需为 device_id + 4096）
+	MediaDeviceID  string                          `json:"mediaDeviceId,omitempty"`
+	MediaInstallID string                          `json:"mediaInstallId,omitempty"`
+	// 注册频率窗口：反复失败时不再无限注册新设备（同 IP 批量注册是网关风控特征），
+	// 超限后改用本地生成身份，不再发送注册请求。
+	RegisterWindow time.Time `json:"registerWindow,omitempty"`
+	RegisterCount  int       `json:"registerCount,omitempty"`
+	Feeds          map[string]hongguoCatalogCursor `json:"feeds"`
 }
 
 type hongguoAppClient struct {
 	mu             sync.Mutex
 	catalogMu      sync.Mutex
+	registerMu     sync.Mutex
 	baseURL        string
 	state          hongguoCatalogState
 	details        map[string]hongguoDetailEntry
@@ -49,6 +57,9 @@ type hongguoAppClient struct {
 	suggestPending map[string]*hongguoSuggestionCall
 	danmaku        map[string]hongguoDanmakuCacheEntry
 	danmakuPending map[string]*hongguoDanmakuCall
+	// 取流结果按集缓存：批量预取写入，单集下载直接命中，避免每集都打一次接口。
+	media        map[string]hongguoMediaCacheEntry
+	mediaPending map[string]*hongguoMediaCall
 }
 
 func (downloader *Downloader) hongguoClient() *hongguoAppClient {
@@ -59,6 +70,7 @@ func (downloader *Downloader) hongguoClient() *hongguoAppClient {
 			details: map[string]hongguoDetailEntry{}, pending: map[string]*hongguoDetailCall{},
 			searches: map[string]hongguoSearchEntry{}, searchPending: map[string]*hongguoSearchCall{},
 			suggestions: map[string]hongguoSuggestionEntry{}, suggestPending: map[string]*hongguoSuggestionCall{},
+			media: map[string]hongguoMediaCacheEntry{}, mediaPending: map[string]*hongguoMediaCall{},
 		}
 	})
 	return downloader.hongguo
@@ -128,6 +140,8 @@ func hongguoCatalogHasMore(state *hongguoCatalogState) bool {
 }
 
 func (downloader *Downloader) hongguoAppRequest(ctx context.Context, method, path string, extra url.Values, payload any) (map[string]any, error) {
+	mediaPath := strings.Contains(path, "video_model")
+	riskPaused := mediaPath && hongguoRiskBlocked()
 	client := downloader.hongguoClient()
 	client.mu.Lock()
 	base, deviceID, installID := client.baseURL, client.state.DeviceID, client.state.InstallID
@@ -154,14 +168,17 @@ func (downloader *Downloader) hongguoAppRequest(ctx context.Context, method, pat
 	if attempts < 1 {
 		attempts = 1
 	}
-	if attempts > 3 {
-		attempts = 3
+	if attempts > 4 {
+		attempts = 4
+	}
+	if riskPaused {
+		attempts = 1
 	}
 	var lastErr error
 	for attempt := 0; attempt < attempts; attempt++ {
 		if attempt > 0 {
 			select {
-			case <-time.After(time.Duration(attempt) * time.Second):
+			case <-time.After(time.Duration(attempt*attempt) * 500 * time.Millisecond):
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
@@ -218,8 +235,12 @@ func (downloader *Downloader) hongguoAppRequest(ctx context.Context, method, pat
 			}
 			continue
 		}
-		if len(content) == 0 || len(content) > providerMaxBodyBytes {
-			return nil, errors.New("红果 App 接口未返回有效数据")
+		if len(content) == 0 {
+			lastErr = errHongguoEmptyBody
+			continue
+		}
+		if len(content) > providerMaxBodyBytes {
+			return nil, errors.New("红果 App 接口返回内容超长")
 		}
 		var result map[string]any
 		decoder := json.NewDecoder(bytes.NewReader(content))
@@ -231,7 +252,13 @@ func (downloader *Downloader) hongguoAppRequest(ctx context.Context, method, pat
 		if code != "" && code != "0" {
 			return nil, fmt.Errorf("红果 App 接口暂不可用（%s）", truncate(code, 20))
 		}
+		if mediaPath {
+			hongguoRiskObserve(nil)
+		}
 		return result, nil
+	}
+	if mediaPath {
+		hongguoRiskObserve(lastErr)
 	}
 	return nil, lastErr
 }

@@ -25,6 +25,11 @@ class SourceSite {
     'faguo',
     'piguo',
     'wuguo',
+    'taoguo',
+    'hongtao-video',
+    'liangzi',
+    'baofeng',
+    'wujin',
   }.contains(id);
   bool get searchSuggestions => id == 'hongguo';
   String get groupId => switch (id) {
@@ -61,6 +66,11 @@ class SourceSite {
     SourceSite('faguo', '发果', '168 短剧 · 网页目录'),
     SourceSite('piguo', '皮果', 'PTT 短剧 · 网页目录'),
     SourceSite('wuguo', '伍果', '五五短剧 · 网页目录'),
+    SourceSite('liangzi', '量子短剧', '采集接口 · 短剧大全'),
+    SourceSite('baofeng', '暴风短剧', '采集接口 · 短剧大全'),
+    SourceSite('wujin', '无尽短剧', '采集接口 · 短剧大全'),
+    SourceSite('taoguo', '桃果', '红桃短剧 · 签名接口'),
+    SourceSite('hongtao-video', '红桃视频', '自建接口 · 加密请求 · 分页分类'),
   ];
   static const knownValues = [
     hongguo,
@@ -69,7 +79,7 @@ class SourceSite {
     SourceSite('yeguo', '野果', '分类短剧 · 在线搜索'),
     dsd,
     SourceSite('huangguo-video', '黄果视频', '视频剧集'),
-    SourceSite('huangguoai', '黄果 AI', 'AI 短剧'),
+    SourceSite('huangguoai', '黄果 AI', 'AI 短剧 · 在线搜索'),
     SourceSite('cloudfront', '黄果旧版', '旧 API 剧库'),
     sorani,
     guipian,
@@ -83,7 +93,7 @@ class SourceSite {
     SourceSite('yeguo', '野果', '分类短剧 · 在线搜索'),
     dsd,
     SourceSite('huangguo-video', '黄果视频', '视频剧集'),
-    SourceSite('huangguoai', '黄果 AI', 'AI 短剧'),
+    SourceSite('huangguoai', '黄果 AI', 'AI 短剧 · 在线搜索'),
     SourceSite('cloudfront', '黄果旧版', '旧 API 剧库'),
     sorani,
     guipian,
@@ -131,6 +141,11 @@ class CatalogCategory {
 int intValue(Object? value) =>
     value is num ? value.toInt() : int.tryParse('$value') ?? 0;
 
+double doubleValue(Object? value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse('$value') ?? 0;
+}
+
 class Drama {
   const Drama({
     required this.id,
@@ -147,6 +162,9 @@ class Drama {
     this.onlineDate = '',
     this.tags = const [],
     this.releaseStatus = '',
+    this.buyPrice = 0,
+    this.unlockType = 0,
+    this.tryPlaySeconds = 0,
   }) : vipStatus = vip;
   final String id;
   final String source;
@@ -163,6 +181,19 @@ class Drama {
   final String onlineDate;
   final List<String> tags;
   final String releaseStatus;
+
+  /// 按条解锁的站源（红桃视频等）会下发购买价、解锁方式与试看时长。
+  final double buyPrice;
+  final int unlockType;
+  final int tryPlaySeconds;
+  bool get unlockable => unlockType != 0 && buyPrice > 0;
+  String get unlockLabel {
+    if (!unlockable) return '';
+    if (tryPlaySeconds > 0) {
+      return '试看 ${tryPlaySeconds}s · 解锁 ¥${buyPrice.toStringAsFixed(2)}';
+    }
+    return '解锁 ¥${buyPrice.toStringAsFixed(2)}';
+  }
   String get releaseLabel => switch (releaseStatus) {
     'finished' || 'completed' => '已完结',
     'ongoing' => '连载中',
@@ -190,6 +221,9 @@ class Drama {
     onlineDate: json['onlineDate'] as String? ?? '',
     tags: (json['tags'] as List? ?? const []).whereType<String>().toList(),
     releaseStatus: json['releaseStatus'] as String? ?? '',
+    buyPrice: doubleValue(json['buyPrice']),
+    unlockType: intValue(json['unlockType']),
+    tryPlaySeconds: intValue(json['tryPlaySeconds']),
   );
   Map<String, dynamic> toJson() => {
     'metadataSchema': 1,
@@ -207,6 +241,9 @@ class Drama {
     'onlineDate': onlineDate,
     'tags': tags,
     'releaseStatus': releaseStatus,
+    'buyPrice': buyPrice,
+    'unlockType': unlockType,
+    'tryPlaySeconds': tryPlaySeconds,
   };
 
   Drama merge(Drama fresh) {
@@ -246,6 +283,10 @@ class Drama {
           fresh.releaseStatus.isEmpty || fresh.releaseStatus == 'unknown'
           ? releaseStatus
           : fresh.releaseStatus,
+      buyPrice: fresh.buyPrice > 0 ? fresh.buyPrice : buyPrice,
+      unlockType: fresh.unlockType != 0 ? fresh.unlockType : unlockType,
+      tryPlaySeconds:
+          fresh.tryPlaySeconds != 0 ? fresh.tryPlaySeconds : tryPlaySeconds,
     );
   }
 }
@@ -257,12 +298,28 @@ class Episode {
       number = intValue(raw['currentEpisode']) > 0
           ? intValue(raw['currentEpisode'])
           : fallback,
-      vip = raw['vip'] == true;
+      vip = raw['vip'] == true,
+      buyPrice = doubleValue(raw['buyPrice']),
+      unlockType = intValue(raw['unlockType']),
+      tryPlaySeconds = intValue(raw['tryPlaySeconds']);
   final Map<String, dynamic> raw;
   final String id;
   final String title;
   final int number;
   final bool vip;
+
+  /// 按条解锁的站源会下发购买价、解锁方式与试看时长。
+  final double buyPrice;
+  final int unlockType;
+  final int tryPlaySeconds;
+  bool get unlockable => unlockType != 0 && buyPrice > 0;
+  String get unlockLabel {
+    if (!unlockable) return '';
+    if (tryPlaySeconds > 0) {
+      return '试看 ${tryPlaySeconds}s · 解锁 ¥${buyPrice.toStringAsFixed(2)}';
+    }
+    return '解锁 ¥${buyPrice.toStringAsFixed(2)}';
+  }
 }
 
 class DramaDetail {

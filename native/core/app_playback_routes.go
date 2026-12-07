@@ -55,6 +55,54 @@ func nativePlaybackChoices(media providerMedia, quality int) nativePlaybackChoic
 	return choice
 }
 
+// attachLocalDanmaku 给本地文件播放补上弹幕。
+// 本地文件不经过取流接口，因此没有播放会话；这里单独登记一个只带弹幕标识的会话，
+// 弹幕接口按会话取剧号与集号去拉取。非红果来源或取不到集号时原样返回。
+func (engine *nativeEngine) attachLocalDanmaku(plan nativePlan, dramaID string, index int) nativePlan {
+	if plan.Session != "" || !plan.Local || engine.downloads == nil {
+		return plan
+	}
+	series, video, valid := engine.downloads.localDanmakuIDs(dramaID, index)
+	if !valid {
+		return plan
+	}
+	tokenBytes := make([]byte, 24)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		return plan
+	}
+	session := hex.EncodeToString(tokenBytes)
+	engine.mu.Lock()
+	if engine.playbacks == nil {
+		engine.playbacks = map[string]nativePlaybackChoice{}
+	}
+	var expired []string
+	for token, old := range engine.playbacks {
+		if time.Since(old.created) > 12*time.Hour {
+			expired = append(expired, token)
+		}
+	}
+	for _, token := range expired {
+		delete(engine.playbacks, token)
+	}
+	for len(engine.playbacks) >= 8 {
+		oldest := ""
+		for token, old := range engine.playbacks {
+			if oldest == "" || old.created.Before(engine.playbacks[oldest].created) {
+				oldest = token
+			}
+		}
+		if oldest == "" {
+			break
+		}
+		delete(engine.playbacks, oldest)
+	}
+	engine.playbacks[session] = nativePlaybackChoice{danmakuSeries: series, danmakuVideo: video, created: time.Now()}
+	engine.mu.Unlock()
+	plan.Session = session
+	plan.DanmakuID = video
+	return plan
+}
+
 func (engine *nativeEngine) nativeOpenPlayback(ctx context.Context, choice nativePlaybackChoice) (nativePlan, error) {
 	if err := ctx.Err(); err != nil {
 		return nativePlan{}, err
@@ -94,7 +142,7 @@ func (engine *nativeEngine) nativeOpenPlayback(ctx context.Context, choice nativ
 		if err != nil {
 			return nativePlan{}, err
 		}
-		plan.URL, choice.streamSession = stream.nativeOpen(media)
+		plan.URL, choice.streamSession = stream.nativeOpenWithFallbacks(media, choice.media)
 	}
 	choice.created = time.Now()
 	engine.mu.Lock()

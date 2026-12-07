@@ -3,6 +3,7 @@ package core
 import (
 	"crypto/md5"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
@@ -44,4 +45,14 @@ func signHongguoRequest(request *http.Request, body []byte, now time.Time) {
 	request.Header.Set("X-Khronos", strconv.FormatUint(uint64(timestamp), 10))
 	request.Header.Set("X-Gorgon", hex.EncodeToString(signature))
 	request.Header.Set("X-SS-Req-Ticket", strconv.FormatInt(now.UnixMilli(), 10))
+	// 取流接口（video_model）在网关层额外校验 X-Argus / X-Ladon。
+	// 缺失时表现为「HTTP 200 + 0 字节响应体」，只能退回官网公开的 360p。
+	// 番茄系这两个头是「短签」：就是 khronos 时间戳 4 字节的 base64（Argus 小端 / Ladon 大端），
+	// 不需要 libmetasec_ml.so / unidbg / 模拟器，纯算法即可补全。
+	var argus [4]byte
+	binary.LittleEndian.PutUint32(argus[:], timestamp)
+	var ladon [4]byte
+	binary.BigEndian.PutUint32(ladon[:], timestamp)
+	request.Header.Set("X-Argus", base64.StdEncoding.EncodeToString(argus[:]))
+	request.Header.Set("X-Ladon", base64.StdEncoding.EncodeToString(ladon[:]))
 }

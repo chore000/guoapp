@@ -46,6 +46,8 @@ else:
     if missing:
         raise SystemExit('Windows 安装包缺少文件：' + ', '.join(missing))
     target = output / f'{variant.slug}-{version}-windows-x64.zip'
+    tool_ffmpeg = root / 'native' / 'tools' / 'ffmpeg.exe'
+    tool_bytevc2 = root / 'vendor' / 'bytevc2' / 'ffmpeg.exe'
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
         for source in sorted(bundle.rglob('*')):
             if source.is_file():
@@ -53,10 +55,23 @@ else:
                 if relative == 'zhenguojian.exe':
                     relative = variant.slug + '.exe'
                 archive.write(source, relative)
+        if tool_ffmpeg.is_file():
+            archive.write(tool_ffmpeg, 'ffmpeg.exe')
+            print('已打包 ffmpeg.exe（高清转码用）')
+        else:
+            print('提示：未找到 native/tools/ffmpeg.exe，网页端将只能用 360p 明文')
+        if tool_bytevc2.is_file():
+            archive.write(tool_bytevc2, 'ffmpeg-bvc2.exe')
+            print('已打包 ffmpeg-bvc2.exe（ByteVC2 转码用）')
+        else:
+            print('提示：未找到 vendor/bytevc2/ffmpeg.exe，ByteVC2 剧集将无法转码播放')
     artifacts.append(target)
 
 checksums = []
 for artifact in sorted(output.glob(f'*-{version}-*')):
+    if not artifact.is_file():
+        # 旧版本解压出来的同名目录不是产物，跳过（否则会被当成文件读取而失败）。
+        continue
     digest = hashlib.sha256()
     with artifact.open('rb') as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b''):

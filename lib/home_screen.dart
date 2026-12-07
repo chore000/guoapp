@@ -24,6 +24,7 @@ import 'vip_icon.dart';
 import 'settings_screen.dart';
 import 'profiles_screen.dart';
 import 'search_input.dart';
+import 'source_reachability.dart';
 import 'sources_screen.dart';
 import 'batch_download_screen.dart';
 import 'batch_downloads.dart';
@@ -73,6 +74,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final _navKey = GlobalKey<RemoteListState>();
   final _appBarFocus = FocusNode(debugLabel: 'tv-appbar');
   final _selectionFocus = FocusNode(debugLabel: 'tv-selection');
+  SourceHealthReport _reachability = SourceHealthReport.empty;
 
   List<SourceGroup> get _sourceGroups {
     final groups = SourceGroup.fromSources(widget.store.sources);
@@ -414,6 +416,16 @@ class _HomeScreenState extends State<HomeScreen> {
     } else {
       _loading = false;
     }
+    unawaited(_loadReachability());
+  }
+
+  /// 后台拉一次入口巡检结论，只用来给站源切换列表加提示，失败静默。
+  Future<void> _loadReachability() async {
+    try {
+      final report = await widget.repository.sourceHealth();
+      if (!mounted) return;
+      setState(() => _reachability = report);
+    } catch (_) {}
   }
 
   @override
@@ -799,7 +811,29 @@ class _HomeScreenState extends State<HomeScreen> {
                           value: group,
                           child: Row(
                             children: [
-                              Expanded(child: Text(group.name)),
+                              Expanded(
+                                child: Text(
+                                  group.name,
+                                  style:
+                                      _reachability.groupUnusable(
+                                            group.sources.map((s) => s.id),
+                                          )
+                                      ? TextStyle(
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.error,
+                                        )
+                                      : null,
+                                ),
+                              ),
+                              if (_reachability.groupUnusable(
+                                group.sources.map((s) => s.id),
+                              ))
+                                Icon(
+                                  Icons.warning_amber_rounded,
+                                  size: 18,
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
                               if (group.id == _group.id)
                                 const Icon(Icons.check_rounded, size: 20),
                             ],
@@ -1275,12 +1309,16 @@ class _HomeScreenState extends State<HomeScreen> {
                     )
                   : items.isEmpty
                   ? StatusPanel(
-                      title: '没有找到匹配的短剧',
-                      message: _hideVip
-                          ? '可以换个搜索词，或显示 VIP 内容。'
-                          : widget.store.sources.length > 1
-                          ? '可以换个搜索词或切换站源。'
-                          : '可以换个搜索词，或刷新后重试。',
+                      title: _search.text.trim().isEmpty
+                          ? '这个分类暂时没有内容'
+                          : '没有找到匹配的短剧',
+                      message: _search.text.trim().isNotEmpty
+                          ? (_hideVip
+                                ? '可以换个搜索词，或显示 VIP 内容。'
+                                : widget.store.sources.length > 1
+                                ? '可以换个搜索词或切换站源。'
+                                : '可以换个搜索词，或刷新后重试。')
+                          : '上游可能暂时没有这一类的片子，可以点下面的「加载更多」再试一次，或换个分类看看。',
                       onRetry:
                           _hasMore &&
                               !_loadingMore &&

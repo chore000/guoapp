@@ -109,6 +109,7 @@ type nativeInput struct {
 	Action           string                  `json:"action"`
 	Directory        string                  `json:"directory"`
 	Source           string                  `json:"source"`
+	Token            string                  `json:"token"`
 	Page             int                     `json:"page"`
 	Query            string                  `json:"query"`
 	Category         string                  `json:"category"`
@@ -119,6 +120,13 @@ type nativeInput struct {
 	Session          string                  `json:"session"`
 	Sequence         int64                   `json:"sequence"`
 	Force            bool                    `json:"force"`
+	Web              nativeWebOptions        `json:"web"`
+	WebMode          bool                    `json:"webMode"`
+	WebRoute         int                     `json:"webRoute"`
+	WebFallback      bool                    `json:"webFallback"`
+	WebTask          bool                    `json:"webTask"`
+	// Hevc 表示播放端能直接解 HEVC：这时只做解密重封装（保留原画），不必重编码。
+	Hevc bool `json:"hevc"`
 }
 
 type nativeCatalogResult struct {
@@ -133,18 +141,20 @@ type nativeCatalogResult struct {
 }
 
 type nativePlan struct {
-	ExpiresAt       int64             `json:"expiresAt,omitempty"`
-	PrefetchedBytes int64             `json:"prefetchedBytes,omitempty"`
-	DanmakuID       string            `json:"danmakuId,omitempty"`
-	Local           bool              `json:"local"`
-	URL             string            `json:"url"`
-	Headers         map[string]string `json:"headers"`
-	Key             string            `json:"decryptionKey,omitempty"`
-	Quality         int               `json:"quality"`
-	Qualities       []int             `json:"qualities"`
-	Session         string            `json:"session,omitempty"`
-	RouteIndex      int               `json:"routeIndex"`
-	RouteCount      int               `json:"routeCount"`
+	ExpiresAt       int64  `json:"expiresAt,omitempty"`
+	PrefetchedBytes int64  `json:"prefetchedBytes,omitempty"`
+	DanmakuID       string `json:"danmakuId,omitempty"`
+	Local           bool   `json:"local"`
+	// Hevc 只用于网页端内部传递：该成品是解密后的 HEVC，能解 HEVC 的播放器可以直读。
+	Hevc       bool              `json:"-"`
+	URL        string            `json:"url"`
+	Headers    map[string]string `json:"headers"`
+	Key        string            `json:"decryptionKey,omitempty"`
+	Quality    int               `json:"quality"`
+	Qualities  []int             `json:"qualities"`
+	Session    string            `json:"session,omitempty"`
+	RouteIndex int               `json:"routeIndex"`
+	RouteCount int               `json:"routeCount"`
 }
 
 type nativeEngine struct {
@@ -173,10 +183,18 @@ type nativeEngine struct {
 	playbackMu       sync.Mutex
 	playbackSequence int64
 	playbackCancel   context.CancelFunc
+	webMu            sync.Mutex
+	web              *nativeWebServer
+	webMedia         *nativeWebMediaCache
+	webTranscode     *nativeWebTranscoder
 	sourceTasks      map[string]*nativeSourceTask
 	sourceRecords    map[string]nativeSourceRecord
 	sourceCatalogMu  sync.Mutex
 	sourceCatalogs   map[string]chan struct{}
+	reachMu          sync.Mutex
+	reach            map[string]nativeSourceReachability
+	reachAt          time.Time
+	reachBusy        bool
 }
 
 var nativeState struct {
@@ -257,6 +275,8 @@ func newNativeEngine(directory string) (*nativeEngine, error) {
 	}
 	cfg := defaultConfig()
 	cfg.dataDir = directory
+	loadHongguoTLSConfig(directory)
+	hongguoSession.setDirectory(directory)
 	router := &proxyRouter{}
 	d := &Downloader{cfg: cfg, providerHosts: map[string]string{}, proxyRouter: router,
 		limiter: newRequestLimiter(3, 250*time.Millisecond), diagnostics: newDiagnosticLog(directory)}
@@ -266,7 +286,8 @@ func newNativeEngine(directory string) (*nativeEngine, error) {
 	transport.ResponseHeaderTimeout = 20 * time.Second
 	transport.Proxy = router.proxy
 	cdn := newCDNTransport(transport, newDNSResolver(transport))
-	d.client = &http.Client{Transport: newHuangguoBrowserTransport(cdn, d), Timeout: 45 * time.Second,
+	// 红果签名接口单独走 uTLS（Cronet ClientHello + HTTP/2），其余域名仍走浏览器指纹/CDN 路由。
+	d.client = &http.Client{Transport: newHongguoRouteTransport(newHuangguoBrowserTransport(cdn, d), d), Timeout: 45 * time.Second,
 		CheckRedirect: func(request *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
 				return errors.New("站源重定向次数过多")
@@ -281,7 +302,11 @@ func newNativeEngine(directory string) (*nativeEngine, error) {
 	d.loadRankingCache()
 	engine.loadCatalogCache()
 	engine.loadSourceRecords()
+	engine.loadSourceReachability()
 	engine.covers = newNativeCoverCache(directory, d)
+	engine.webMedia = newNativeWebMediaCache(filepath.Join(directory, "web-media"))
+	engine.webTranscode = newNativeWebTranscoder(filepath.Join(directory, "web-media"))
+	go engine.prewarmWebTranscodes()
 	engine.downloads = newNativeDownloads(engine)
 	return engine, nil
 }
@@ -339,6 +364,18 @@ func NativeRequest(raw string) (result string) {
 }
 
 func nativeDispatch(input nativeInput) (any, error) {
+	result, err := nativeDispatchOnce(input)
+	nativeState.Lock()
+	engine := nativeState.engine
+	nativeState.Unlock()
+	if engine != nil {
+		// 真实抓取的结果比探活更可信：顺手记进源巡检，源中途挂掉也能被发现。
+		engine.noteDispatchOutcome(input, err)
+	}
+	return result, err
+}
+
+func nativeDispatchOnce(input nativeInput) (any, error) {
 	if err := nativeAuthorizeInput(input); err != nil {
 		return nil, err
 	}
@@ -381,6 +418,8 @@ func nativeDispatch(input nativeInput) (any, error) {
 	switch input.Action {
 	case "lan":
 		return engine.nativeLAN(ctx, input.Command, input.LAN)
+	case "web":
+		return engine.nativeWeb(ctx, input.Command, input.Web)
 	case "updateSystemProxy":
 		return true, engine.updateSystemProxy(input.SystemProxy)
 	case "resourceSettings":
@@ -450,6 +489,10 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return map[string]any{"items": items}, err
 	case "sourceStatus":
 		return engine.sourceStatus(input.Source), nil
+	case "sourceHealth":
+		return engine.sourceHealthReport(ctx, input.Command == "refresh"), nil
+	case "sourceToken":
+		return engine.sourceToken(input)
 	case "sourceJob":
 		return engine.startSourceTask(input.Source, input.Command, input.Drama)
 	case "cancelSourceJob":
@@ -462,6 +505,13 @@ func nativeDispatch(input nativeInput) (any, error) {
 		return engine.nativeDetail(ctx, input.Drama)
 	case "metadata":
 		return engine.nativeMetadata(ctx, input.Drama)
+	case "transcodeStatus":
+		videoID := strings.TrimPrefix(input.Chapter.VideoURL, "hongguo-cenc://")
+		state, percent, message, found := engine.downloader.transcodeProgress(videoID)
+		if !found {
+			return map[string]any{"state": "missing"}, nil
+		}
+		return map[string]any{"state": state, "percent": percent, "message": message}, nil
 	case "resolve", "fallback":
 		playback, finish, err := engine.nativeBeginPlayback(ctx, input.Sequence)
 		if err != nil {
@@ -524,6 +574,19 @@ func (engine *nativeEngine) nativeCatalog(ctx context.Context, input nativeInput
 		result.Warning, result.Page = entry.Warning, 1
 		if entry.Limited && result.Warning == "" {
 			result.Warning = "已显示当前可获取的匹配结果，使用更完整的剧名可继续查找"
+		}
+		return result, nil
+	}
+	if query != "" && source == sourceHuangguoAI {
+		if page > 1 {
+			return result, nil
+		}
+		items, err := d.fetchHuangguoAISearch(ctx, query)
+		if err != nil {
+			return result, err
+		}
+		for _, drama := range items {
+			result.Items = append(result.Items, nativeNormalize(drama))
 		}
 		return result, nil
 	}
@@ -796,11 +859,14 @@ func (engine *nativeEngine) nativeResolve(ctx context.Context, input nativeInput
 	if !input.Force && engine.downloads != nil {
 		if plan, found, err := engine.downloads.localPlan(input.Drama.ID, input.Index); found || err != nil {
 			if input.Action != "prepareHandoff" || !errors.Is(err, errNativeLocalFile) {
+				if err == nil {
+					plan = engine.attachLocalDanmaku(plan, input.Drama.ID, input.Index)
+				}
 				return plan, err
 			}
 		}
 	}
-	task := Task{DramaID: input.Drama.ID, DramaTitle: input.Drama.Title, Chapter: input.Chapter, Index: input.Index}
+	task := Task{DramaID: input.Drama.ID, DramaTitle: input.Drama.Title, Chapter: input.Chapter, Index: input.Index, Web: input.WebMode}
 	media, err := engine.downloader.resolveProviderMedia(ctx, task)
 	if err != nil {
 		return nativePlan{}, err

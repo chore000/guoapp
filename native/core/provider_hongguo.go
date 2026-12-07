@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -198,12 +200,57 @@ func (d *Downloader) resolveHongguoMedia(ctx context.Context, task Task) (provid
 	if !hongguoNumericID.MatchString(videoID) || !hongguoNumericID.MatchString(seriesID) {
 		return providerMedia{}, fmt.Errorf("红果章节 ID 无效，请重新获取章节")
 	}
-	media, nativeErr := d.resolveHongguoAppMedia(ctx, videoID)
+	// 网页版（浏览器）无法解密 CENC 加密流，优先走网页明文线路，加密线路仅作为最后兜底。
+	if task.Web {
+		media, pageErr := d.resolveHongguoWebMedia(ctx, seriesID, videoID)
+		if pageErr == nil && len(media.CENCKey) == 0 {
+			return media, nil
+		}
+		public, publicErr := d.hongguoPublicMedia(ctx, videoID)
+		if publicErr == nil {
+			return public, nil
+		}
+		if pageErr == nil {
+			return media, nil
+		}
+		if appMedia, appErr := d.resolveHongguoAppMedia(ctx, seriesID, videoID); appErr == nil {
+			if len(appMedia.CENCKey) > 0 {
+				return providerMedia{}, fmt.Errorf("该集只有加密线路，网页版无法解密，请用电脑客户端观看")
+			}
+			return appMedia, nil
+		}
+		return providerMedia{}, fmt.Errorf("红果网页取流失败：%v；公开线路失败：%v", publicError(pageErr), publicError(publicErr))
+	}
+	media, nativeErr := d.resolveHongguoAppMedia(ctx, seriesID, videoID)
 	if nativeErr == nil {
-		return media, nil
+		// ByteVC2 需要下载后用带 bvc2 解码器的 ffmpeg 转码，其余媒体原样返回。
+		result, err := d.maybeTranscode(ctx, videoID, media)
+		if err == nil {
+			if media.Transcode {
+				// 连播场景：当前集转好后再预热下一集，切集时不用重新等解码。
+				go d.warmupNextEpisode(seriesID, videoID)
+			}
+			return result, nil
+		}
+		// 转码失败（转码器缺失、片源下载中断等）时不要直接把用户卡在错误页：
+		// 回落网页/公开线路，画质低一档但还能看。原始错误保留在提示里便于排查。
+		if fallback, fallbackErr := d.resolveHongguoWebMedia(ctx, seriesID, videoID); fallbackErr == nil {
+			d.recordDiagnostic(diagnosticEvent{
+				Level:   "warn",
+				Event:   "hongguo_transcode_fallback",
+				Message: fmt.Sprintf("高清片源转码失败，已回落备用线路：%v", err),
+			})
+			return fallback, nil
+		}
+		return providerMedia{}, fmt.Errorf("高清片源转码失败：%w", err)
 	}
 	if err := ctx.Err(); err != nil {
 		return providerMedia{}, err
+	}
+	// 编码不支持是确定性结论：网页线路同样不会提供该集，直接返回明确原因，
+	// 不要把它拼进「网关拦截」的长提示里，避免用户误以为被风控。
+	if errors.Is(nativeErr, errHongguoCodecUnsupported) {
+		return providerMedia{}, nativeErr
 	}
 	media, pageErr := d.resolveHongguoWebMedia(ctx, seriesID, videoID)
 	if pageErr == nil {
@@ -212,26 +259,43 @@ func (d *Downloader) resolveHongguoMedia(ctx context.Context, task Task) (provid
 	if err := ctx.Err(); err != nil {
 		return providerMedia{}, err
 	}
-	media, apiErr := d.resolveHongguoPlaybackAPI(ctx, seriesID, videoID)
-	if apiErr == nil {
-		return media, nil
-	}
-	return providerMedia{}, fmt.Errorf("红果 App 取流失败：%v；网页取流失败：%v；备用取流失败：%w", publicError(nativeErr), publicError(pageErr), apiErr)
+	// 用 %w 保留错误链：上层要能区分「取流被网关风控」与「源真的挂了」，
+	// 否则红果会因为几次取流空包被误判成不可用源。
+	// 结论按类型精确表述：注册限流 / 风控冷却 / 空包 / 其他，不再统一说成「网关拦截」。
+	return providerMedia{}, fmt.Errorf("%s；网页线路也不可用：%w；%w",
+		d.hongguoMediaFailureMessage(nativeErr), nativeErr, pageErr)
 }
 
 func (d *Downloader) resolveHongguoWebMedia(ctx context.Context, seriesID, videoID string) (providerMedia, error) {
+	// 网页端已开启 protectedPlayback：loaderData 不再下发明文地址（实测明文地址恒为 0），
+	// SEO 静态直链只依赖 videoID。先打直链有两个好处：命中的集只花 1 次请求，
+	// 且不必每次都去拉播放页——播放页本身有频率风控，连续拉取会让后续集连数据都匹配不上。
+	if public, publicErr := d.hongguoPublicMedia(ctx, videoID); publicErr == nil {
+		return public, nil
+	}
 	pageURL := hongguoBaseURL + "/player/" + url.PathEscape(seriesID) + "/" + url.PathEscape(videoID)
 	body, err := d.fetchProviderText(ctx, pageURL, hongguoBaseURL+"/")
 	if err != nil {
 		return providerMedia{}, err
 	}
 	page := routerLoaderMap(parseRouterData(body), "player_", "player_page")
-	if mapString(page, "vid") != videoID || mapString(page, "series_id") != seriesID {
-		return providerMedia{}, fmt.Errorf("红果未返回所请求的剧集，可能仅允许网页试看；请在站点确认该集的访问权限")
-	}
+	matched := mapString(page, "vid") == videoID && mapString(page, "series_id") == seriesID
 	info, _ := page["video_player_info"].(map[string]any)
-	addresses := hongguoMediaAddresses(info)
+	addresses := []string(nil)
+	if matched {
+		addresses = hongguoMediaAddresses(info)
+	}
 	if len(addresses) == 0 {
+		// loaderData 不再下发明文地址（站点对网页端开了 protectedPlayback），
+		// 或本次播放页没匹配上（站点风控、CDN 变体）。
+		// SEO 静态直链 /video/public/<vid>/360p.mp4 只依赖 videoID、不需要播放页，
+		// 这两类情况都应该先试它，而不是直接判定该集不可播。
+		if public, publicErr := d.hongguoPublicMedia(ctx, videoID); publicErr == nil {
+			return public, nil
+		}
+		if !matched {
+			return providerMedia{}, fmt.Errorf("红果未返回所请求的剧集，可能仅允许网页试看；请在站点确认该集的访问权限")
+		}
 		return providerMedia{}, fmt.Errorf("红果该集未提供公开播放地址，可能需要登录或 App 授权；不会将试看集冒充该集下载")
 	}
 	duration, _ := strconv.ParseFloat(mapString(info, "duration"), 64)
@@ -242,6 +306,41 @@ func (d *Downloader) resolveHongguoWebMedia(ctx context.Context, seriesID, video
 		media.Variants = append(media.Variants, variant)
 	}
 	return media, nil
+}
+
+// hongguoPublicMedia 探测站点的 SEO 静态直链 /video/public/<vid>/360p.mp4。
+// 站点对网页端开启 protectedPlayback 后，这是唯一无需 App 签名的公开明文源（360p）。
+// CDN 节点间状态不同步，同一地址会偶发 404，故做有限重试。
+func (d *Downloader) hongguoPublicMedia(ctx context.Context, videoID string) (providerMedia, error) {
+	base := strings.TrimRight(d.providerBaseURL(sourceHongguo), "/")
+	address := base + "/video/public/" + url.PathEscape(videoID) + "/360p.mp4"
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-time.After(600 * time.Millisecond):
+			case <-ctx.Done():
+				return providerMedia{}, ctx.Err()
+			}
+		}
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+		if err != nil {
+			return providerMedia{}, err
+		}
+		request.Header.Set("Range", "bytes=0-1")
+		response, err := d.doMediaRequest(request)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 8192))
+		response.Body.Close()
+		if response.StatusCode == http.StatusOK || response.StatusCode == http.StatusPartialContent {
+			return providerMedia{URL: address, Referer: base + "/", Quality: 360}, nil
+		}
+		lastErr = fmt.Errorf("红果公开 360p 直链不可用（HTTP %d）", response.StatusCode)
+	}
+	return providerMedia{}, lastErr
 }
 
 func hongguoDramaFromAny(v any, category string) Drama {

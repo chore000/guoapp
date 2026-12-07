@@ -54,9 +54,36 @@ func huangdouVIPEpisodes(item map[string]any) []int {
 	return result
 }
 
+// huangdouPaidTypes 是站源表示「该集需要付费」的类型值。
+// "coin"/"money" 是按集购买金币集，接口只会下发几秒 preview.mp4，必须提前标记，
+// 否则分集列表看起来可播、点进去才报「仅试看」。
+func huangdouPaidType(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "vip", "coin", "money", "pay", "paid":
+		return true
+	}
+	return false
+}
+
+func huangdouCoinEpisodes(item map[string]any) []int {
+	var result []int
+	for _, key := range []string{"coin_episodes", "pay_episodes", "money_episodes"} {
+		values, ok := item[key].([]any)
+		if !ok {
+			continue
+		}
+		for _, value := range values {
+			if index, err := strconv.Atoi(fmt.Sprint(value)); err == nil && index > 0 && index <= 10000 {
+				result = append(result, index)
+			}
+		}
+	}
+	return result
+}
+
 func huangdouEpisodeVIP(detail, episode map[string]any, seq int) bool {
 	switch strings.ToLower(mapString(episode, "type")) {
-	case "vip":
+	case "vip", "coin", "money", "pay", "paid":
 		return true
 	case "free":
 		return false
@@ -66,10 +93,15 @@ func huangdouEpisodeVIP(detail, episode map[string]any, seq int) bool {
 			return true
 		}
 	}
+	for _, index := range huangdouCoinEpisodes(detail) {
+		if index == seq {
+			return true
+		}
+	}
 	if flag := huangdouVIPFlag(episode); flag != nil {
 		return *flag
 	}
-	if strings.EqualFold(mapString(detail, "pay_type"), "vip") {
+	if huangdouPaidType(mapString(detail, "pay_type")) {
 		free, err := strconv.Atoi(mapString(detail, "free_episodes"))
 		return err == nil && free >= 0 && seq > free
 	}

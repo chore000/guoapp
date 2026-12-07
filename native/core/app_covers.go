@@ -109,6 +109,7 @@ func validNativeCoverURL(address *url.URL) bool {
 
 func (cache *nativeCoverCache) loadAddress(ctx context.Context, drama nativeDrama, force bool) (string, error) {
 	drama.Cover = repairLegacyCoverURL(drama)
+	drama.Cover = normalizeCoverHost(drama.Cover)
 	address, err := url.Parse(drama.Cover)
 	if err != nil || !validNativeCoverURL(address) {
 		return "", errors.New("海报地址无效")
@@ -272,7 +273,56 @@ func nativeDecodeCover(data []byte) []byte {
 	if nativeIsCoverImage(plain) {
 		return plain
 	}
+	// 部分站源（如红桃视频）整张海报与一个固定字节异或，密钥不在上面的常量表里，
+	// 改为按图片魔术字节反推 key，再用文件头 + 结尾标记双重校验。
+	if decoded, ok := nativeXorCoverImage(data); ok {
+		return decoded
+	}
 	return data
+}
+
+// nativeXorCoverImage 单字节异或还原：用常见图片文件头反推 key，并校验尾部特征，
+// 避免把非图片数据误判成图片。
+func nativeXorCoverImage(data []byte) ([]byte, bool) {
+	if len(data) < 16 {
+		return nil, false
+	}
+	heads := [][3]byte{{0xff, 0xd8, 0xff}, {0x89, 'P', 'N'}, {'R', 'I', 'F'}}
+	for _, head := range heads {
+		key := data[0] ^ head[0]
+		if key == 0 || data[1]^key != head[1] || data[2]^key != head[2] {
+			continue
+		}
+		plain := make([]byte, len(data))
+		for index, value := range data {
+			plain[index] = value ^ key
+		}
+		if !nativeIsCoverImage(plain) {
+			continue
+		}
+		switch head[0] {
+		case 0xff: // JPEG
+			// 有些封面的 EOI 后面还跟着换行/填充字节（实测尾部是 FF D9 0A），
+			// 不能要求恰好以 FF D9 结尾，只在最后一段里找结束标记。
+			tail := plain
+			if len(tail) > 16 {
+				tail = tail[len(tail)-16:]
+			}
+			if len(plain) < 4 || !bytes.Contains(tail, []byte{0xff, 0xd9}) {
+				continue
+			}
+		case 0x89: // PNG
+			if !bytes.HasSuffix(plain, []byte("IEND\xaeB`\x82")) {
+				continue
+			}
+		case 'R': // WebP
+			if len(plain) < 12 || string(plain[8:12]) != "WEBP" {
+				continue
+			}
+		}
+		return plain, true
+	}
+	return nil, false
 }
 
 func nativeIsCoverImage(data []byte) bool {

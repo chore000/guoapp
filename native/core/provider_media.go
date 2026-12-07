@@ -18,7 +18,10 @@ type providerMedia struct {
 	HLSKey      []byte
 	CENCKey     []byte
 	Quality     int
-	Variants    []providerMedia
+	// Transcode 标记该媒体只有 ByteVC2（H.266 私有变体）编码，内置内核无法解码，
+	// 需要先下载再用带 bvc2 解码器的 ffmpeg 转成 H.264。
+	Transcode bool
+	Variants  []providerMedia
 }
 
 func (d *Downloader) providerBaseURL(source string) string {

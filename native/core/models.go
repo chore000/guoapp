@@ -52,6 +52,11 @@ type Drama struct {
 	Tags              []string           `json:"tags,omitempty"`
 	ReleaseStatus     string             `json:"releaseStatus,omitempty"`
 	SortMetadata      *sortMetadataState `json:"sortMetadata,omitempty"`
+
+	// 付费解锁信息：红桃视频等按条解锁的站源会下发购买价、解锁方式与试看时长。
+	BuyPrice       float64 `json:"buyPrice,omitempty"`
+	UnlockType     int     `json:"unlockType,omitempty"`
+	TryPlaySeconds int     `json:"tryPlaySeconds,omitempty"`
 }
 
 func (d Drama) DisplayTitle() string {
@@ -74,6 +79,11 @@ type Chapter struct {
 	MediaSize      int64           `json:"mediaSize"`
 	PageURL        string          `json:"pageUrl,omitempty"`
 	Referer        string          `json:"referer,omitempty"`
+
+	// 付费解锁信息：按条解锁的站源会下发购买价、解锁方式与试看时长。
+	BuyPrice       float64 `json:"buyPrice,omitempty"`
+	UnlockType     int     `json:"unlockType,omitempty"`
+	TryPlaySeconds int     `json:"tryPlaySeconds,omitempty"`
 }
 
 func (c Chapter) EpisodeString(fallback int) string {
@@ -103,4 +113,5 @@ type Task struct {
 	OutPath         string  `json:"outPath"`
 	ReleaseStatus   string  `json:"releaseStatus,omitempty"`
 	DownloadQuality int     `json:"downloadQuality,omitempty"`
+	Web             bool    `json:"-"`
 }

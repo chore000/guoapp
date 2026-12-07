@@ -33,6 +33,11 @@ Future<void> runPackageSmoke(List<String> arguments) async {
       configuration: const PlayerConfiguration(muted: true, vo: 'null'),
     );
     await player.setAudioTrack(AudioTrack.no());
+    // package:media_kit starts every player with `vid=no` (it expects a
+    // VideoController to switch it back on). This check never attaches one, so
+    // the video track has to be re-enabled explicitly -- otherwise libmpv has
+    // no stream left to play and stalls in "buffering" forever.
+    await player.setVideoTrack(VideoTrack.auto());
     final advancing = player.stream.position.firstWhere(
       (time) => time.inMilliseconds >= 400,
     );

@@ -34,34 +34,41 @@ const (
 
 	providerMaxBodyBytes = 20 * 1024 * 1024
 	providerTimeout      = 12 * time.Second
+	// providerCandidateTimeout 并行探测单个镜像域名时的上限，避免个别死域名拖住整体。
+	providerCandidateTimeout = 8 * time.Second
 )
 
 var (
-	huangguoAIBaseURL     = "https://huangguoai.com"
-	huangguoAIBaseMirrors = []string{"https://huangguoai.com", "https://ttvoij.ediayikma.cc", "https://thu.ediayikma.cc", "https://pku.ediayikma.cc", "https://fdu.ediayikma.cc", "https://thu.agdkczeyx.cc"}
+	huangguoAIBaseURL = "https://huangguoai.com"
+	// 实测 *.ediayikma.cc 系列多数已失效（超时型会拖慢并行探测），
+	// thu.agdkczeyx.cc 为当前可用入口（302 到真实域名），pku/fdu 为快速失败型兜底。
+	huangguoAIBaseMirrors = []string{"https://huangguoai.com", "https://thu.agdkczeyx.cc", "https://pku.ediayikma.cc", "https://fdu.ediayikma.cc"}
 	huangguoVideoBaseURL  = "https://huangguo.video"
 
 	huangguoAISlugs     = []string{"recommend", "newest", "ai-duanju", "ai-manju", "ai-huanlian", "ai-mogai", "ranks/hot"}
 	huangguoAITypeNames = map[string]string{"recommend": "精选推荐", "newest": "最近上新", "ai-duanju": "AI成人短剧", "ai-manju": "AI成人漫剧", "ai-huanlian": "AI换脸", "ai-mogai": "AI魔改", "ranks/hot": "排行榜"}
 
-	reDetailHref      = regexp.MustCompile(`(?is)<a\b[^>]*href=["']([^"']*/detail/([^"'/?#]+)[^"']*)["'][^>]*>.*?</a>`)
-	reDramaCardStart  = regexp.MustCompile(`(?is)<div\b[^>]*class=["'][^"']*\bhg-drama-card\b[^"']*["'][^>]*>`)
-	reVideoCard       = regexp.MustCompile(`(?is)<article\b[^>]*class=["'][^"']*\bvideo-card\b[^"']*["'][^>]*>.*?</article>`)
-	reAnyArticle      = regexp.MustCompile(`(?is)<article\b[^>]*>.*?</article>`)
-	reHuangguoLink    = regexp.MustCompile(`(?is)<a\b[^>]*href=["']([^"']*/(?:series|video)/([^"'/?#]+)[^"']*)["'][^>]*>.*?</a>`)
-	reAIEpisodeLink   = regexp.MustCompile(`(?is)<a\b[^>]*href=["']([^"']*/video/[^"']+)["'][^>]*>.*?</a>`)
-	reTitleTag        = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
-	reH1Tag           = regexp.MustCompile(`(?is)<h1[^>]*>(.*?)</h1>`)
-	reDescMeta        = regexp.MustCompile(`(?is)<meta\b[^>]*(?:name|property)=["'](?:description|og:description)["'][^>]*content=["']([^"']+)["'][^>]*>`)
-	reEpisodeNumber   = regexp.MustCompile(`(?i)(?:第\s*0*(\d+)\s*(?:集|话|期)|(?:更新至|共|全)\s*0*(\d+)\s*(?:集|话|期)|(?:episode|ep)\s*#?\s*0*(\d+))`)
-	reResolution      = regexp.MustCompile(`(?i)RESOLUTION\s*=\s*(\d+)x(\d+)`)
-	reBandwidth       = regexp.MustCompile(`(?i)(?:AVERAGE-)?BANDWIDTH\s*=\s*(\d+)`)
-	reDataHLS         = regexp.MustCompile(`(?is)data-hls=["']([^"']+)["']`)
-	reDataPlaySrc     = regexp.MustCompile(`(?is)data-play-src=["']([^"']+)["']`)
-	reMediaFieldValue = regexp.MustCompile(`(?is)["']?(?:videoSrc|videoUrl|playUrl|src|url)["']?\s*[:=]\s*["']([^"']+\.(?:m3u8|mp4)(?:[^"']*)?)["']`)
-	reDateText        = regexp.MustCompile(`\d{4}-\d{1,2}-\d{1,2}`)
-	reViewsText       = regexp.MustCompile(`(?i)[0-9]+(?:\.[0-9]+)?\s*[w万]?\s*次播放`)
-	reScoreText       = regexp.MustCompile(`[0-9]+(?:\.[0-9]+)?\s*分`)
+	reDetailHref     = regexp.MustCompile(`(?is)<a\b[^>]*href=["']([^"']*/detail/([^"'/?#]+)[^"']*)["'][^>]*>.*?</a>`)
+	reDramaCardStart = regexp.MustCompile(`(?is)<div\b[^>]*class=["'][^"']*\bhg-drama-card\b[^"']*["'][^>]*>`)
+	reVideoCard      = regexp.MustCompile(`(?is)<article\b[^>]*class=["'][^"']*\bvideo-card\b[^"']*["'][^>]*>.*?</article>`)
+	reAnyArticle     = regexp.MustCompile(`(?is)<article\b[^>]*>.*?</article>`)
+	reHuangguoLink   = regexp.MustCompile(`(?is)<a\b[^>]*href=["']([^"']*/(?:series|video)/([^"'/?#]+)[^"']*)["'][^>]*>.*?</a>`)
+	reAIEpisodeLink  = regexp.MustCompile(`(?is)<a\b[^>]*href=["']([^"']*/video/[^"']+)["'][^>]*>.*?</a>`)
+	// 选集锚点两种属性顺序都要认：href 在前、data-ep-id 在前
+	reAIEpisodeAnchorHrefFirst    = regexp.MustCompile(`(?is)<a\b[^>]*href=["']([^"']+)["'][^>]*data-ep-id=["']([^"']+)["'][^>]*>`)
+	reAIEpisodeAnchorEpisodeFirst = regexp.MustCompile(`(?is)<a\b[^>]*data-ep-id=["']([^"']+)["'][^>]*href=["']([^"']+)["'][^>]*>`)
+	reTitleTag                    = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+	reH1Tag                       = regexp.MustCompile(`(?is)<h1[^>]*>(.*?)</h1>`)
+	reDescMeta                    = regexp.MustCompile(`(?is)<meta\b[^>]*(?:name|property)=["'](?:description|og:description)["'][^>]*content=["']([^"']+)["'][^>]*>`)
+	reEpisodeNumber               = regexp.MustCompile(`(?i)(?:第\s*0*(\d+)\s*(?:集|话|期)|(?:更新至|共|全)\s*0*(\d+)\s*(?:集|话|期)|(?:episode|ep)\s*#?\s*0*(\d+))`)
+	reResolution                  = regexp.MustCompile(`(?i)RESOLUTION\s*=\s*(\d+)x(\d+)`)
+	reBandwidth                   = regexp.MustCompile(`(?i)(?:AVERAGE-)?BANDWIDTH\s*=\s*(\d+)`)
+	reDataHLS                     = regexp.MustCompile(`(?is)data-hls=["']([^"']+)["']`)
+	reDataPlaySrc                 = regexp.MustCompile(`(?is)data-play-src=["']([^"']+)["']`)
+	reMediaFieldValue             = regexp.MustCompile(`(?is)["']?(?:videoSrc|videoUrl|playUrl|src|url)["']?\s*[:=]\s*["']([^"']+\.(?:m3u8|mp4)(?:[^"']*)?)["']`)
+	reDateText                    = regexp.MustCompile(`\d{4}-\d{1,2}-\d{1,2}`)
+	reViewsText                   = regexp.MustCompile(`(?i)[0-9]+(?:\.[0-9]+)?\s*[w万]?\s*次播放`)
+	reScoreText                   = regexp.MustCompile(`[0-9]+(?:\.[0-9]+)?\s*分`)
 )
 
 type providerEpisode struct {
@@ -259,6 +266,23 @@ func (d *Downloader) fetchHuangguoAIChapters(ctx context.Context, sourceID strin
 	return drama.DisplayTitle(), chapters, err
 }
 
+// fetchHuangguoAISearch 走站点搜索页 /search/video/<关键词>/。
+// 该页与分类页共用 .hg-card-grid > .hg-drama-card 卡片结构，解析函数一致。
+// 站点搜索页第 2 页起相关度明显下降（多为兜底推荐），故只取首页结果。
+func (d *Downloader) fetchHuangguoAISearch(ctx context.Context, query string) ([]Drama, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, nil
+	}
+	base := strings.TrimRight(d.providerBaseURL(sourceHuangguoAI), "/")
+	address := base + "/search/video/" + url.PathEscape(query) + "/"
+	body, err := d.fetchProviderText(ctx, address, base+"/")
+	if err != nil {
+		return nil, err
+	}
+	return parseHuangguoAIDramaCards(body, address, "搜索"), nil
+}
+
 func (d *Downloader) fetchHuangguoAIDetail(ctx context.Context, sourceID string) (Drama, []Chapter, error) {
 	sourceID = strings.Trim(strings.TrimSpace(sourceID), "/")
 	sourceID = strings.TrimPrefix(sourceID, "detail/")
@@ -358,26 +382,24 @@ func (d *Downloader) fetchHuangguoVideoDetail(ctx context.Context, sourceID stri
 }
 
 func (d *Downloader) fetchProviderText(ctx context.Context, rawURL, referer string) (string, error) {
-	retries := d.cfg.Retries
-	if retries <= 0 {
-		retries = 3
-	}
 	if referer == "" {
 		referer = rawURL
 	}
 	candidates := d.providerURLCandidates(rawURL)
-	var lastErr error
-	tried := 0
-	for _, candidate := range candidates {
-		if err := ctx.Err(); err != nil {
-			return "", err
+	if len(candidates) <= 1 {
+		retries := d.cfg.Retries
+		if retries <= 0 {
+			retries = 3
 		}
-		attempts := retries
-		if len(candidates) > 1 {
-			attempts = 1
+		target := rawURL
+		if len(candidates) == 1 {
+			target = candidates[0]
 		}
-		for attempt := 1; attempt <= attempts; attempt++ {
-			tried++
+		var lastErr error
+		for attempt := 1; attempt <= retries; attempt++ {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
 			if attempt > 1 {
 				select {
 				case <-time.After(time.Duration(attempt) * time.Second):
@@ -385,74 +407,120 @@ func (d *Downloader) fetchProviderText(ctx context.Context, rawURL, referer stri
 					return "", ctx.Err()
 				}
 			}
-			timeout := providerTimeout
-			if len(candidates) > 1 {
-				timeout = 5 * time.Second
+			body, retryable, err := d.fetchProviderTextOnce(ctx, rawURL, target, referer, providerTimeout, false)
+			if err == nil {
+				return body, nil
 			}
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, candidate, nil)
-			if err != nil {
-				return "", err
+			lastErr = err
+			if !retryable {
+				break
 			}
-			req.Header.Set("User-Agent", userAgent)
-			if agent, ok := ctx.Value(providerTextUserAgentKey{}).(string); ok && agent != "" {
-				req.Header.Set("User-Agent", agent)
+		}
+		return "", lastErr
+	}
+
+	// 多个候选域名时并行探测：串行逐个等待会线性累加超时（14 个候选最坏 70 秒），
+	// 而站点镜像域名变化频繁，绝大多数候选不可用，并行后最坏只等一个超时周期。
+	probeCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type probeResult struct {
+		body string
+		err  error
+	}
+	results := make(chan probeResult, len(candidates))
+	for _, candidate := range candidates {
+		go func(candidate string) {
+			body, _, err := d.fetchProviderTextOnce(probeCtx, rawURL, candidate, referer, providerCandidateTimeout, true)
+			results <- probeResult{body: body, err: err}
+		}(candidate)
+	}
+	var lastErr error
+	tried := 0
+	for range candidates {
+		select {
+		case result := <-results:
+			tried++
+			if result.err == nil {
+				cancel()
+				return result.body, nil
 			}
-			if providerSourceForURL(rawURL) != "" {
-				req.Header.Set("Referer", providerRefererForURL(candidate, referer))
-			} else {
-				req.Header.Set("Referer", referer)
-			}
-			req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
-			if noCache, _ := ctx.Value(providerTextNoCacheKey{}).(bool); noCache {
-				req.Header.Set("Cache-Control", "no-cache")
-			}
-			resp, err := d.doCatalogRequestWithTimeout(req, timeout)
-			if err != nil {
-				lastErr = err
-				var backoff *requestBackoff
-				if errors.As(err, &backoff) {
-					break
-				}
-				continue
-			}
-			body, readErr := io.ReadAll(io.LimitReader(resp.Body, providerMaxBodyBytes+1))
-			closeErr := resp.Body.Close()
-			if readErr != nil {
-				lastErr = readErr
-				continue
-			}
-			if closeErr != nil {
-				lastErr = closeErr
-				continue
-			}
-			if len(body) > providerMaxBodyBytes {
-				lastErr = fmt.Errorf("response exceeds %d bytes", providerMaxBodyBytes)
-				continue
-			}
-			if resp.StatusCode < 200 || resp.StatusCode >= 300 || catalogResponseBlockReason(resp, body) != "" {
-				lastErr = d.catalogResponseError(req, resp, body)
-				if catalogResponseBlockReason(resp, body) != "" || resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != 408 {
-					break
-				}
-				continue
-			}
-			if source := providerSourceForURL(rawURL); source != "" {
-				effectiveURL := req.URL
-				if resp.Request != nil {
-					effectiveURL = resp.Request.URL
-				}
-				d.providerMu.Lock()
-				d.providerHosts[source] = effectiveURL.Scheme + "://" + effectiveURL.Host
-				d.providerMu.Unlock()
-			}
-			rememberPlaybackResponseURL(ctx, rawURL, resp)
-			return string(body), nil
+			lastErr = result.err
+		case <-ctx.Done():
+			return "", ctx.Err()
 		}
 	}
-	if len(candidates) > 1 && lastErr != nil {
-		return "", fmt.Errorf("黄果来源请求失败：已尝试 %d 个域名，最后错误：%w", tried, lastErr)
+	if lastErr == nil {
+		lastErr = errors.New("黄果来源没有可用域名")
 	}
-	return "", lastErr
+	return "", fmt.Errorf("黄果来源请求失败：已尝试 %d 个域名，最后错误：%w", tried, lastErr)
+}
+
+// fetchProviderTextOnce 对单个候选域名发起一次文本请求。
+// retryable 表示失败是否值得换同域名重试（4xx 与限流退避不再重试）。
+func (d *Downloader) fetchProviderTextOnce(ctx context.Context, rawURL, candidate, referer string, timeout time.Duration, probe bool) (string, bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, candidate, nil)
+	if err != nil {
+		return "", false, err
+	}
+	req.Header.Set("User-Agent", userAgent)
+	if agent, ok := ctx.Value(providerTextUserAgentKey{}).(string); ok && agent != "" {
+		req.Header.Set("User-Agent", agent)
+	} else if hostNeedsDesktopUserAgent(req.URL.Hostname()) {
+		req.Header.Set("User-Agent", desktopUserAgent)
+	}
+	if providerSourceForURL(rawURL) != "" {
+		req.Header.Set("Referer", providerRefererForURL(candidate, referer))
+	} else {
+		req.Header.Set("Referer", referer)
+	}
+	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
+	if noCache, _ := ctx.Value(providerTextNoCacheKey{}).(bool); noCache {
+		req.Header.Set("Cache-Control", "no-cache")
+	}
+	var resp *http.Response
+	if probe {
+		// 候选域名探测是一次性的短路请求，绕过目录限流器（全局并发 3 会把
+		// 并行探测重新排成串行，最坏仍是数十秒）。
+		probeCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		client := *d.client
+		client.Timeout = timeout
+		resp, err = client.Do(req.WithContext(probeCtx))
+	} else {
+		resp, err = d.doCatalogRequestWithTimeout(req, timeout)
+	}
+	if err != nil {
+		var backoff *requestBackoff
+		return "", !errors.As(err, &backoff), err
+	}
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, providerMaxBodyBytes+1))
+	closeErr := resp.Body.Close()
+	if readErr != nil {
+		return "", true, readErr
+	}
+	if closeErr != nil {
+		return "", true, closeErr
+	}
+	if len(body) > providerMaxBodyBytes {
+		return "", true, fmt.Errorf("response exceeds %d bytes", providerMaxBodyBytes)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || catalogResponseBlockReason(resp, body) != "" {
+		statusErr := d.catalogResponseError(req, resp, body)
+		terminal := catalogResponseBlockReason(resp, body) != "" ||
+			resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != 408
+		return "", !terminal, statusErr
+	}
+	if source := providerSourceForURL(rawURL); source != "" {
+		effectiveURL := req.URL
+		if resp.Request != nil {
+			effectiveURL = resp.Request.URL
+		}
+		d.providerMu.Lock()
+		d.providerHosts[source] = effectiveURL.Scheme + "://" + effectiveURL.Host
+		d.providerMu.Unlock()
+	}
+	rememberPlaybackResponseURL(ctx, rawURL, resp)
+	return string(body), false, nil
 }
 
 func providerURLCandidates(rawURL string) []string {
@@ -471,7 +539,7 @@ func providerURLCandidates(rawURL string) []string {
 	}
 	for i, mirror := range huangguoAIBaseMirrors {
 		if i == 1 {
-			for _, generated := range generatedHuangguoAIMirrors(rawURL, 8) {
+			for _, generated := range generatedHuangguoAIMirrors(rawURL, 2) {
 				add(rehostProviderURL(u, generated))
 			}
 		}
@@ -759,38 +827,63 @@ func parseHuangguoVideoCards(rawHTML, pageURL string) []Drama {
 	return out
 }
 
+// parseHuangguoAIEpisodes 只认本剧自己的选集锚点：详情页里带 data-ep-id 的
+// <a href="/video/<sourceID>[/ep-N]/">。站点页面上还有大量指向其他剧的 /video/
+// 链接（推荐位、排行榜），早期实现把它们一并收进来，导致分集列表与剧名不符、
+// 播放出别的内容。这里按 sourceID 归属过滤，拿不到本剧选集时返回空，宁可提示
+// 「暂时没有可播放的分集」也不回落到推荐位。
 func parseHuangguoAIEpisodes(rawHTML, pageURL, sourceID string) []providerEpisode {
-	matches := reAIEpisodeLink.FindAllStringSubmatchIndex(rawHTML, -1)
-	seen := map[string]bool{}
-	var episodes []providerEpisode
+	owner := cleanID(strings.TrimSpace(sourceID))
+	if owner == "" {
+		return nil
+	}
+	type anchor struct{ href, episode string }
+	anchors := []anchor{}
+	collect := func(re *regexp.Regexp, hrefGroup, episodeGroup int) {
+		for _, m := range re.FindAllStringSubmatch(rawHTML, -1) {
+			if len(m) <= hrefGroup || len(m) <= episodeGroup {
+				continue
+			}
+			anchors = append(anchors, anchor{href: m[hrefGroup], episode: m[episodeGroup]})
+		}
+	}
+	collect(reAIEpisodeAnchorHrefFirst, 1, 2)
+	collect(reAIEpisodeAnchorEpisodeFirst, 2, 1)
+
+	seen := map[int]bool{}
 	usedIndex := map[int]bool{}
-	for _, m := range matches {
-		if len(m) < 4 || m[2] < 0 || m[3] < 0 {
+	var episodes []providerEpisode
+	for _, item := range anchors {
+		episode, err := strconv.Atoi(strings.TrimSpace(item.episode))
+		if err != nil || episode <= 0 || seen[episode] {
 			continue
 		}
-		href := rawHTML[m[2]:m[3]]
-		fullURL := resolveProviderURL(pageURL, href)
-		linkHTML := rawHTML[m[0]:m[1]]
-		title := firstNonEmpty(extractAttr(linkHTML, "title", "aria-label"), cleanText(linkHTML))
-		key := aiEpisodeKey(href, sourceID)
-		if key == "" {
-			key = fmt.Sprintf("auto-%d", len(episodes)+1)
-		}
-		if seen[key] || seen[fullURL] {
+		fullURL := resolveProviderURL(pageURL, html.UnescapeString(item.href))
+		if !huangguoAIEpisodeOwned(fullURL, owner) {
 			continue
 		}
-		seen[key] = true
-		seen[fullURL] = true
-		idx := episodeIndex(title, 0)
-		if idx <= 0 {
-			idx = len(episodes) + 1
-		}
-		idx = nextUnusedEpisodeIndex(idx, usedIndex)
+		seen[episode] = true
+		idx := nextUnusedEpisodeIndex(episode, usedIndex)
 		usedIndex[idx] = true
-		episodes = append(episodes, providerEpisode{Key: key, Title: title, URL: fullURL, Index: idx})
+		episodes = append(episodes, providerEpisode{
+			Key:   strconv.Itoa(episode),
+			Title: fmt.Sprintf("第%d集", episode),
+			URL:   fullURL,
+			Index: idx,
+		})
 	}
 	sortProviderEpisodes(episodes)
 	return episodes
+}
+
+// huangguoAIEpisodeOwned 判断选集地址是否属于指定剧集：路径形如 /video/<id>/ 或 /video/<id>/ep-N/。
+func huangguoAIEpisodeOwned(address, owner string) bool {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return false
+	}
+	parts := strings.Split(strings.Trim(parsed.Path, "/"), "/")
+	return len(parts) >= 2 && parts[0] == "video" && cleanID(parts[1]) == owner
 }
 
 func parseHuangguoVideoEpisodes(rawHTML, pageURL string) []providerEpisode {

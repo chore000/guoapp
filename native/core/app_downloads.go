@@ -38,6 +38,10 @@ type nativeDownloadJob struct {
 	Error         string      `json:"error,omitempty"`
 	Created       int64       `json:"created"`
 	Revision      int64       `json:"revision,omitempty"`
+	// Web 标记表示该任务由网页端发起（用于网页端的任务列表过滤）。
+	Web bool `json:"web,omitempty"`
+	// Plain 表示必须走站点公开的明文线路（没有 ffmpeg 时浏览器才放得了），与任务归属无关。
+	Plain bool `json:"plain,omitempty"`
 }
 
 type nativeDownloadRecord struct {
@@ -67,11 +71,29 @@ type nativeDownloads struct {
 	concurrency int
 	bySource    bool
 	resolve     func(context.Context, nativeDownloadJob) (providerMedia, error)
+	// complete 在任务完成后投递一次，用于网页端提前转码预热。
+	complete chan nativeDownloadJob
 }
 
 func nativeDownloadID(drama string, episode int) string {
 	hash := sha256.Sum256([]byte(drama + "\x00" + strconv.Itoa(episode)))
 	return hex.EncodeToString(hash[:16])
+}
+
+// nativeWebDownloadID 给网页端发起的下载单独一套编号：
+// 客户端下的可能是加密 1080p，浏览器放不了，必须另存一份明文 360p，两者不能互相覆盖。
+func nativeWebDownloadID(drama string, episode int) string {
+	hash := sha256.Sum256([]byte(drama + "\x00web\x00" + strconv.Itoa(episode)))
+	return hex.EncodeToString(hash[:16])
+}
+
+// nativeDownloadOwnsID 判断记录编号是否属于该剧集（客户端版或网页版）。
+func nativeDownloadOwnsID(record *nativeDownloadRecord) bool {
+	if record == nil || record.Index < 1 {
+		return false
+	}
+	return record.ID == nativeDownloadID(record.Drama.ID, record.Index) ||
+		record.ID == nativeWebDownloadID(record.Drama.ID, record.Index)
 }
 
 func nativeDownloadVersion(job nativeDownloadJob) string {
@@ -99,8 +121,9 @@ func newNativeDownloads(engine *nativeEngine) *nativeDownloads {
 	manager.concurrency, manager.bySource = settings.DownloadConcurrency, settings.DownloadBySource
 	manager.resolve = func(ctx context.Context, job nativeDownloadJob) (providerMedia, error) {
 		return engine.downloader.resolveProviderMedia(ctx, Task{
-			DramaID: job.Drama.ID, DramaTitle: job.Drama.Title, Chapter: job.Chapter, Index: job.Index})
+			DramaID: job.Drama.ID, DramaTitle: job.Drama.Title, Chapter: job.Chapter, Index: job.Index, Web: job.Plain})
 	}
+	manager.complete = make(chan nativeDownloadJob, 64)
 	manager.loadErr = manager.load()
 	return manager
 }
@@ -124,7 +147,7 @@ func (manager *nativeDownloads) load() error {
 	}
 	seen := map[string]bool{}
 	for _, record := range records {
-		if record == nil || record.Index < 1 || record.ID != nativeDownloadID(record.Drama.ID, record.Index) || seen[record.ID] {
+		if record == nil || record.Index < 1 || !nativeDownloadOwnsID(record) || seen[record.ID] {
 			return errors.New("下载记录条目无效，原索引和文件已保留")
 		}
 		seen[record.ID] = true
@@ -279,6 +302,9 @@ func (manager *nativeDownloads) enqueueContext(ctx context.Context, input native
 			return 0, err
 		}
 		id := nativeDownloadID(input.Drama.ID, entry.Index)
+		if input.WebMode || input.WebTask {
+			id = nativeWebDownloadID(input.Drama.ID, entry.Index)
+		}
 		if existing := manager.jobs[id]; existing != nil {
 			if input.Force {
 				if _, changed := previous[id]; !changed {
@@ -306,7 +332,8 @@ func (manager *nativeDownloads) enqueueContext(ctx context.Context, input native
 		}
 		manager.jobs[id] = &nativeDownloadRecord{nativeDownloadJob: nativeDownloadJob{
 			ID: id, Drama: input.Drama, Chapter: entry.Chapter, Index: entry.Index,
-			Quality: input.Quality, State: "queued", Created: time.Now().UnixMilli()}}
+			Quality: input.Quality, State: "queued", Created: time.Now().UnixMilli(),
+			Web: input.WebTask || input.WebMode, Plain: input.WebMode}}
 		if manager.bySource {
 			manager.jobs[id].Folder = input.Drama.Source + "/" + id
 		}
@@ -500,6 +527,12 @@ func (manager *nativeDownloads) run(ctx context.Context, job nativeDownloadJob) 
 		record.File, record.Key, record.ActualQuality = result.file, result.key, result.quality
 		record.Revision++
 		record.Error = ""
+		if manager.complete != nil {
+			select {
+			case manager.complete <- job:
+			default:
+			}
+		}
 	case record.State == "downloading":
 		record.State = "failed"
 		if interrupted {
@@ -537,12 +570,34 @@ func (manager *nativeDownloads) transfer(ctx context.Context, job nativeDownload
 }
 
 func (manager *nativeDownloads) localPlan(drama string, index int) (nativePlan, bool, error) {
+	return manager.localPlanByID(drama, nativeDownloadID(drama, index))
+}
+
+// localDanmakuIDs 取本地已下载分集对应的红果剧号与视频号。
+// 本地播放不请求取流接口，只能从下载记录里反查弹幕所需的分集标识。
+func (manager *nativeDownloads) localDanmakuIDs(drama string, index int) (string, string, bool) {
+	manager.mu.Lock()
+	record := manager.jobs[nativeDownloadID(drama, index)]
+	manager.mu.Unlock()
+	if record == nil {
+		return "", "", false
+	}
+	series, video, valid := hongguoPlaybackIDs(Task{DramaID: drama, Chapter: record.Chapter, Index: index})
+	return series, video, valid
+}
+
+// localWebPlan 查网页端专用的那份下载（明文线路，浏览器可直读）。
+func (manager *nativeDownloads) localWebPlan(drama string, index int) (nativePlan, bool, error) {
+	return manager.localPlanByID(drama, nativeWebDownloadID(drama, index))
+}
+
+func (manager *nativeDownloads) localPlanByID(drama, id string) (nativePlan, bool, error) {
 	if !nativeDramaAvailable(nativeDrama{ID: drama}) {
 		return nativePlan{}, false, errNativeBuildSource
 	}
 	manager.mu.Lock()
 	defer manager.mu.Unlock()
-	record := manager.jobs[nativeDownloadID(drama, index)]
+	record := manager.jobs[id]
 	if record == nil {
 		return nativePlan{}, false, nil
 	}

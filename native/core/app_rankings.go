@@ -83,9 +83,14 @@ func (engine *nativeEngine) nativeRanking(ctx context.Context, input nativeInput
 	}
 	for _, row := range page.Items {
 		drama := nativeNormalize(row.Drama)
+		// 榜单接口自带的集数字段不可信（红果固定回 3），
+		// 只有剧库里有同一部剧时才用库里的准确值，否则留空让前端不显示。
+		episodes := 0
 		if old, found := library[drama.ID]; found {
 			drama = mergeNativeDrama(old, drama)
+			episodes = old.Episodes
 		}
+		drama.Episodes = episodes
 		items = append(items, item{Rank: row.Rank, Drama: drama, Metric: row.Metric})
 	}
 	return map[string]any{"boardId": page.BoardID, "page": page.Page, "items": items,

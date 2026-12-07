@@ -48,6 +48,27 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   late final DownloadCollectionUpdater _updater;
   late final int _epoch;
   List<DownloadJob> _jobs = [];
+
+  int get _completedCount =>
+      _jobs.where((job) => job.state == 'completed').length;
+
+  int get _completedDramas => _jobs
+      .where((job) => job.state == 'completed')
+      .map((job) => job.drama.id)
+      .toSet()
+      .length;
+
+  void _openLocalMedia() {
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => LocalMediaScreen(
+          repository: widget.repository,
+          store: widget.store,
+        ),
+      ),
+    );
+  }
   bool _loading = true,
       _refreshing = false,
       _opening = false,
@@ -1069,6 +1090,43 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                         onPressed: () => setState(_search.clear),
                         icon: const Icon(Icons.close_rounded),
                       ),
+              ),
+            ),
+          ),
+        // 已下载的剧集不必再联网，这里给一个显眼的离线观看入口。
+        if (!television && _completedCount > 0)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Material(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(14),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const ValueKey('download-watch-local'),
+                onTap: _openLocalMedia,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.offline_pin_rounded, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '本机已下载 $_completedCount 集 · $_completedDramas 部剧',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                      ),
+                      Text(
+                        '直接观看',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const Icon(Icons.chevron_right_rounded, size: 18),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
