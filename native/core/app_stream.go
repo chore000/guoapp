@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -13,12 +14,16 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
+
+var nativeStreamTokenCounter atomic.Uint64
 
 type nativeStreamAsset struct {
 	address     string
@@ -101,7 +106,7 @@ func newNativeStreamServer(d *Downloader) (*nativeStreamServer, error) {
 	stream := &nativeStreamServer{downloader: d, address: "http://" + listener.Addr().String(), sessions: map[string]*nativeStreamSession{}}
 	server := &http.Server{Handler: http.HandlerFunc(stream.nativeServe), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
 	stream.server = server
-	go func() { _ = server.Serve(listener) }()
+	goSafe("stream.serve", func() { _ = server.Serve(listener) })
 	return stream, nil
 }
 
@@ -113,7 +118,10 @@ func (stream *nativeStreamServer) nativeOpen(media providerMedia) (string, strin
 func (stream *nativeStreamServer) nativeOpenWithFallbacks(media providerMedia, extras []providerMedia) (string, string) {
 	tokenBytes := make([]byte, 24)
 	if _, err := rand.Read(tokenBytes); err != nil {
-		panic(err)
+		// 系统随机源不可用时也不能 panic：导出函数里的 panic 会直接带走整个进程。
+		binary.LittleEndian.PutUint64(tokenBytes[0:8], uint64(time.Now().UnixNano()))
+		binary.LittleEndian.PutUint64(tokenBytes[8:16], nativeStreamTokenCounter.Add(1))
+		binary.LittleEndian.PutUint64(tokenBytes[16:24], uint64(os.Getpid()))
 	}
 	token := hex.EncodeToString(tokenBytes)
 	ctx, cancel := context.WithCancel(providerMediaContext(context.Background(), media.credentials))

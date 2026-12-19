@@ -128,7 +128,11 @@ func (cache *nativeWebMediaCache) open(engine *nativeEngine, media providerMedia
 	cache.pruneLocked()
 	cache.items[token] = item
 	cache.mu.Unlock()
-	go item.download(engine, media, ctx)
+	go func() {
+		if runSafely("webMedia.download", func() { item.download(engine, media, ctx) }) {
+			item.fail(errors.New("播放缓存失败"))
+		}
+	}()
 	return item, nil
 }
 
@@ -302,7 +306,7 @@ func (web *nativeWebServer) serveMediaOpen(writer http.ResponseWriter, request *
 			localCache = nil
 		} else {
 			// 播放的同时确保下载库里留了一份，后续直接从「本机」打开就有。
-			go web.ensureWebDownload(engine, input)
+			goSafe("webMedia.ensureDownload", func() { web.ensureWebDownload(engine, input) })
 		}
 		if localCache != nil {
 			if item, adoptErr := localCache.adopt(plan); adoptErr == nil {

@@ -273,6 +273,7 @@ func newNativeEngine(directory string) (*nativeEngine, error) {
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return nil, err
 	}
+	installCrashOutput(directory)
 	cfg := defaultConfig()
 	cfg.dataDir = directory
 	loadHongguoTLSConfig(directory)
@@ -306,7 +307,7 @@ func newNativeEngine(directory string) (*nativeEngine, error) {
 	engine.covers = newNativeCoverCache(directory, d)
 	engine.webMedia = newNativeWebMediaCache(filepath.Join(directory, "web-media"))
 	engine.webTranscode = newNativeWebTranscoder(filepath.Join(directory, "web-media"))
-	go engine.prewarmWebTranscodes()
+	goSafe("webTranscode.prewarm", engine.prewarmWebTranscodes)
 	engine.downloads = newNativeDownloads(engine)
 	return engine, nil
 }

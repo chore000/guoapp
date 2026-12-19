@@ -149,7 +149,21 @@ func (cache *nativeCoverCache) loadAddress(ctx context.Context, drama nativeDram
 		}
 		call = &nativeCoverCall{done: make(chan struct{})}
 		cache.pending[key] = call
-		go cache.fetch(key, drama, referer, fallback, call)
+		go func() {
+			if runSafely("cover.fetch", func() { cache.fetch(key, drama, referer, fallback, call) }) {
+				cache.mu.Lock()
+				if cache.pending[key] == call {
+					delete(cache.pending, key)
+				}
+				select {
+				case <-call.done:
+				default:
+					call.err = errors.New("封面加载失败")
+					close(call.done)
+				}
+				cache.mu.Unlock()
+			}
+		}()
 	}
 	cache.mu.Unlock()
 	select {

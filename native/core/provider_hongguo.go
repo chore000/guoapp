@@ -52,8 +52,13 @@ func (d *Downloader) fetchHongguoWebDramas(ctx context.Context) ([]Drama, error)
 	for _, route := range routes {
 		route := route
 		go func() {
-			dramas, err := d.fetchHongguoRoute(ctx, route.path, route.name)
-			results <- routeResult{dramas: dramas, err: err}
+			var result routeResult
+			if runSafely("hongguo.route", func() {
+				result.dramas, result.err = d.fetchHongguoRoute(ctx, route.path, route.name)
+			}) {
+				result.err = errors.New(route.name + " 路线加载失败")
+			}
+			results <- result
 		}()
 	}
 	seen := map[string]bool{}
@@ -228,7 +233,7 @@ func (d *Downloader) resolveHongguoMedia(ctx context.Context, task Task) (provid
 		if err == nil {
 			if media.Transcode {
 				// 连播场景：当前集转好后再预热下一集，切集时不用重新等解码。
-				go d.warmupNextEpisode(seriesID, videoID)
+				goSafe("hongguo.warmupNext", func() { d.warmupNextEpisode(seriesID, videoID) })
 			}
 			return result, nil
 		}

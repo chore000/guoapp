@@ -310,14 +310,16 @@ func (d *Downloader) fetchDSDCatalogPage(ctx context.Context, page int, category
 		group.Add(1)
 		go func(index int, category nativeCategory) {
 			defer group.Done()
-			select {
-			case slots <- struct{}{}:
-				defer func() { <-slots }()
-			case <-ctx.Done():
-				results[index].err = ctx.Err()
-				return
-			}
-			results[index].items, results[index].more, results[index].err = d.fetchDSDPage(ctx, page, category, "")
+			runSafely("dsd.category", func() {
+				select {
+				case slots <- struct{}{}:
+					defer func() { <-slots }()
+				case <-ctx.Done():
+					results[index].err = ctx.Err()
+					return
+				}
+				results[index].items, results[index].more, results[index].err = d.fetchDSDPage(ctx, page, category, "")
+			})
 		}(index, category)
 	}
 	group.Wait()

@@ -32,6 +32,7 @@ import 'widgets.dart';
 import 'sources_screen.dart';
 import 'lan_controller.dart';
 import 'lan_screen.dart';
+import 'app_diagnostics.dart';
 import 'video_enhancement.dart';
 import 'video_output_size.dart';
 
@@ -253,7 +254,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           } else {
             _playIntent = false;
             _interactions.cancel();
-            unawaited(_player.pause());
+            unawaited(_pauseSerialized());
             unawaited(_saveProgress(flush: true));
           }
         }
@@ -353,7 +354,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       _handoffOwned = false;
       _playIntent = false;
       widget.handoff?.fail('接收端用户已变更');
-      unawaited(_player.pause());
+      unawaited(_pauseSerialized());
     }
     if (!_closed &&
         (widget.store.profileEpoch != _profileEpoch ||
@@ -454,7 +455,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             _lifecycleState == AppLifecycleState.inactive ||
             _lifecycleState == AppLifecycleState.hidden)) {
       _playIntent = false;
-      unawaited(_player.pause());
+      unawaited(_pauseSerialized());
       unawaited(_saveProgress(flush: true));
     }
     if (visible && _pendingError) {
@@ -788,6 +789,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _lifecycleState = state;
+    AppDiagnostics.track('player.lifecycle', state.name);
     _applyLifecycleVisibility();
   }
 
@@ -873,13 +875,17 @@ class _PlayerScreenState extends State<PlayerScreen>
     widget.handoff?.fail('接收端已操作播放');
     _interactions.cancel();
     _playIntent = !_player.state.playing;
+    AppDiagnostics.track(
+      'playback.toggle',
+      'toPlay=$_playIntent index=$_index',
+    );
     if (_playIntent) _enhancement.mediaReady();
     _health.reset();
     if (_playIntent && _player.state.completed) {
       unawaited(_play(_index));
       return;
     }
-    unawaited(_player.playOrPause());
+    unawaited(_playOrPauseSerialized());
     if (!_playIntent) unawaited(_saveProgress(flush: true));
     _syncDanmaku();
   }
@@ -933,6 +939,28 @@ class _PlayerScreenState extends State<PlayerScreen>
     return next;
   }
 
+  /// 播放器状态命令统一走 _serialize 队列，和 _play 里的 stop/open 串行；
+  /// 同时记录开始/完成标记，便于定位退出前最后一步。
+  Future<void> _pauseSerialized() {
+    AppDiagnostics.track('player.pause.begin');
+    return _serialize(() async {
+      await _player.pause();
+      AppDiagnostics.track('player.pause.done');
+    }).catchError((Object error, StackTrace stack) {
+      AppDiagnostics.report(error, stack, source: 'pause');
+    });
+  }
+
+  Future<void> _playOrPauseSerialized() {
+    AppDiagnostics.track('player.playOrPause.begin');
+    return _serialize(() async {
+      await _player.playOrPause();
+      AppDiagnostics.track('player.playOrPause.done');
+    }).catchError((Object error, StackTrace stack) {
+      AppDiagnostics.report(error, stack, source: 'playOrPause');
+    });
+  }
+
   Future<void> _play(
     int index, {
     double position = 0,
@@ -947,6 +975,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         index >= widget.detail.episodes.length) {
       return;
     }
+    AppDiagnostics.track('episode.open', 'index=$index');
     _interactions.cancel();
     if (widget.handoff != null &&
         handoffPlan == null &&
@@ -1089,6 +1118,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           return;
         }
         _openedIndex = index;
+        AppDiagnostics.track('episode.ready', 'index=$index');
         _enhancement.mediaReady();
         _attachLanPlayback();
         _health.reset();
@@ -1537,6 +1567,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   @override
   void dispose() {
     _closed = true;
+    AppDiagnostics.track('player.dispose', 'index=$_index');
     final enhancementClosed = _enhancement.close();
     LanController.current?.detachPlayback(_lanIdentity);
     widget.handoff?.fail('接收端已退出播放');

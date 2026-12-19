@@ -370,8 +370,10 @@ func (d *Downloader) hongguoDerivedPool(ctx context.Context, board rankingBoard)
 		wait.Add(1)
 		go func(position int) {
 			defer wait.Done()
-			loaded, err := d.loadRankingPage(ctx, jobs[position].board, jobs[position].page, false)
-			results[position] = sourceResult{items: loaded.Items, err: err}
+			runSafely("ranking.hongguo", func() {
+				loaded, err := d.loadRankingPage(ctx, jobs[position].board, jobs[position].page, false)
+				results[position] = sourceResult{items: loaded.Items, err: err}
+			})
 		}(index)
 	}
 	wait.Wait()

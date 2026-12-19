@@ -430,8 +430,13 @@ func (d *Downloader) fetchProviderText(ctx context.Context, rawURL, referer stri
 	results := make(chan probeResult, len(candidates))
 	for _, candidate := range candidates {
 		go func(candidate string) {
-			body, _, err := d.fetchProviderTextOnce(probeCtx, rawURL, candidate, referer, providerCandidateTimeout, true)
-			results <- probeResult{body: body, err: err}
+			var result probeResult
+			if runSafely("huangguo.probe", func() {
+				result.body, _, result.err = d.fetchProviderTextOnce(probeCtx, rawURL, candidate, referer, providerCandidateTimeout, true)
+			}) {
+				result.err = errors.New("候选域名探测失败")
+			}
+			results <- result
 		}(candidate)
 	}
 	var lastErr error

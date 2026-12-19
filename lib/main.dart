@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'core_bridge.dart';
+import 'app_diagnostics.dart';
 import 'app_layout.dart';
 import 'app_orientation.dart';
 import 'app_theme.dart';
@@ -23,21 +24,31 @@ import 'video_enhancement_assets.dart';
 
 Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (Platform.isAndroid) {
-    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    SystemChrome.setSystemUIOverlayStyle(AppTheme.systemBars(Brightness.dark));
-  }
-  if (Platform.isWindows) {
-    await windowManager.ensureInitialized();
-  }
-  MediaKit.ensureInitialized();
-  VideoEnhancementAssets.registerLicenses();
-  if (Platform.isWindows && arguments.firstOrNull == '--package-smoke') {
-    await runPackageSmoke(arguments);
-    return;
-  }
-  final device = await AppDevice.detect();
-  runApp(AppBootstrap(device: device));
+  AppDiagnostics.install();
+  await runZonedGuarded(
+    () async {
+      if (Platform.isAndroid) {
+        await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+        SystemChrome.setSystemUIOverlayStyle(
+          AppTheme.systemBars(Brightness.dark),
+        );
+      }
+      if (Platform.isWindows) {
+        await windowManager.ensureInitialized();
+      }
+      MediaKit.ensureInitialized();
+      VideoEnhancementAssets.registerLicenses();
+      if (Platform.isWindows && arguments.firstOrNull == '--package-smoke') {
+        await runPackageSmoke(arguments);
+        return;
+      }
+      final device = await AppDevice.detect();
+      runApp(AppBootstrap(device: device));
+    },
+    (Object error, StackTrace stack) {
+      AppDiagnostics.report(error, stack);
+    },
+  );
 }
 
 class AppBootstrap extends StatefulWidget {
@@ -48,7 +59,7 @@ class AppBootstrap extends StatefulWidget {
 }
 
 class _AppBootstrapState extends State<AppBootstrap>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, WindowListener {
   final repository = NativeRepository();
   final navigator = GlobalKey<NavigatorState>();
   LocalStore? store;
@@ -57,6 +68,7 @@ class _AppBootstrapState extends State<AppBootstrap>
 
   @override
   void dispose() {
+    if (Platform.isWindows) windowManager.removeListener(this);
     WidgetsBinding.instance.removeObserver(this);
     LanController.current?.dispose();
     LanController.current = null;
@@ -70,11 +82,28 @@ class _AppBootstrapState extends State<AppBootstrap>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (Platform.isWindows) windowManager.addListener(this);
     _initialize();
   }
 
   @override
+  void onWindowClose() {
+    AppDiagnostics.track('window.close');
+  }
+
+  @override
+  void onWindowMinimize() {
+    AppDiagnostics.track('window.minimize');
+  }
+
+  @override
+  void onWindowRestore() {
+    AppDiagnostics.track('window.restore');
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    AppDiagnostics.track('app.lifecycle', state.name);
     if (state == AppLifecycleState.resumed && Platform.isAndroid) {
       unawaited(_refreshDevice());
     }
@@ -114,6 +143,7 @@ class _AppBootstrapState extends State<AppBootstrap>
       final preferences = await SharedPreferences.getInstance();
       await _refreshDevice();
       await repository.initialize();
+      AppDiagnostics.track('app.ready');
       if (mounted) {
         setState(() {
           store = LocalStore(preferences);

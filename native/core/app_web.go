@@ -127,8 +127,8 @@ func (engine *nativeEngine) startNativeWeb(options nativeWebOptions) (any, error
 		MaxHeaderBytes:    1 << 16,
 	}
 	web.server = server
-	go func() { _ = server.Serve(listener) }()
-	go web.refreshSourceReachability()
+	goSafe("web.serve", func() { _ = server.Serve(listener) })
+	goSafe("web.refreshReachability", web.refreshSourceReachability)
 	engine.web = web
 	return map[string]any{
 		"running":   true,
@@ -377,7 +377,7 @@ func (web *nativeWebServer) ensureSourceFreshness() {
 	stale := web.sourceOK == nil || time.Since(web.sourceAt) > nativeWebSourceTTL
 	web.sourceMu.Unlock()
 	if stale {
-		go web.refreshSourceReachability()
+		goSafe("web.refreshReachability", web.refreshSourceReachability)
 	}
 }
 

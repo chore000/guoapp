@@ -233,11 +233,11 @@ func (engine *nativeEngine) sourceHealthReport(ctx context.Context, force bool) 
 	if force && !busy {
 		engine.sweepSourceReachability(ctx)
 	} else if !force && !busy && (sweptAt.IsZero() || time.Since(sweptAt) > nativeReachTTL) {
-		go func() {
+		goSafe("reachability.sweep", func() {
 			sweepCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
 			engine.sweepSourceReachability(sweepCtx)
-		}()
+		})
 		busy = true
 	}
 	engine.reachMu.Lock()
@@ -273,9 +273,11 @@ func (engine *nativeEngine) sweepSourceReachability(ctx context.Context) {
 		group.Add(1)
 		go func(position int, id string) {
 			defer group.Done()
-			semaphore <- struct{}{}
-			defer func() { <-semaphore }()
-			results[position] = engine.probeSourceEntry(ctx, id)
+			runSafely("reachability.probe", func() {
+				semaphore <- struct{}{}
+				defer func() { <-semaphore }()
+				results[position] = engine.probeSourceEntry(ctx, id)
+			})
 		}(index, entry.id)
 	}
 	group.Wait()
@@ -356,7 +358,11 @@ func (engine *nativeEngine) probeSourceEntry(ctx context.Context, source string)
 	results := make(chan probeResult, len(targets))
 	for _, target := range targets {
 		go func(address string) {
-			results <- probeSourceAddress(ctx, address)
+			var result probeResult
+			if runSafely("reachability.address", func() { result = probeSourceAddress(ctx, address) }) {
+				result = probeResult{}
+			}
+			results <- result
 		}(target)
 	}
 	var best *probeResult

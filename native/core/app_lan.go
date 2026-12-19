@@ -247,7 +247,7 @@ func newNativeLANServer(directory string, config nativeLANConfig) (*nativeLANSer
 			ClientAuth: tls.RequireAnyClientCert,
 		},
 	}
-	go func() { _ = link.server.Serve(tls.NewListener(listener, link.server.TLSConfig)) }()
+	goSafe("lan.serve", func() { _ = link.server.Serve(tls.NewListener(listener, link.server.TLSConfig)) })
 	return link, nil
 }
 

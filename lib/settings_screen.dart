@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'core_bridge.dart';
 import 'app_theme.dart';
 import 'app_layout.dart';
+import 'video_enhancement_preferences.dart';
 import 'background_downloads.dart';
 import 'local_store.dart';
 import 'profiles_screen.dart';
@@ -196,6 +197,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _chooseEnhancement() async {
+    final preferences = widget.store.playbackPreferences;
+    final current = preferences.enhancement;
+    final selected = await showDialog<VideoEnhancementMode>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('画质增强'),
+        children: [
+          RadioGroup<VideoEnhancementMode>(
+            groupValue: current.mode,
+            onChanged: (value) => Navigator.pop(context, value),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final mode in VideoEnhancementMode.values)
+                  RadioListTile<VideoEnhancementMode>(
+                    value: mode,
+                    title: Text(mode.label),
+                    subtitle: mode == VideoEnhancementMode.off
+                        ? null
+                        : const Text('播放时按需实时放大，耗电与占用会上升'),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (selected == null || !mounted) return;
+    await saveUserChange(
+      context,
+      () => widget.store.setPlaybackPreferences(
+        preferences.copyWith(enhancement: current.copyWith(mode: selected)),
+      ),
+    );
+  }
+
   Future<void> _backup(bool restore) async {
     setState(() {
       _busy = true;
@@ -344,6 +382,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       ),
+    (
+      id: 'enhancement',
+      icon: Icons.auto_awesome_outlined,
+      title: '画质增强',
+      subtitle: widget.store.playbackPreferences.enhancement.mode.label,
+      onPressed: _chooseEnhancement,
+    ),
     (
       id: 'theme',
       icon: Icons.palette_outlined,

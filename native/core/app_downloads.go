@@ -484,7 +484,7 @@ func (manager *nativeDownloads) scheduleLocked() {
 		}
 		copy := next.nativeDownloadJob
 		manager.workers.Add(1)
-		go manager.run(ctx, copy)
+		goSafe("downloads.run", func() { manager.run(ctx, copy) })
 	}
 }
 

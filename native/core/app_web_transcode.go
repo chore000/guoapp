@@ -145,7 +145,11 @@ func (transcoder *nativeWebTranscoder) prepareWith(plan nativePlan, mode string)
 	transcoder.tasks[token] = task
 	transcoder.mu.Unlock()
 	transcoder.cleanupLocked(40)
-	go transcoder.run(task, plan)
+	go func() {
+		if runSafely("webTranscode.run", func() { transcoder.run(task, plan) }) {
+			task.fail("转码处理失败")
+		}
+	}()
 	return output, task, nil
 }
 
@@ -206,7 +210,7 @@ func (transcoder *nativeWebTranscoder) run(task *nativeWebTranscodeTask, plan na
 	var stderrText strings.Builder
 	var wait sync.WaitGroup
 	wait.Add(2)
-	go func() {
+	goSafe("webTranscode.stderr", func() {
 		defer wait.Done()
 		scanner := bufio.NewScanner(stderr)
 		for scanner.Scan() {
@@ -224,8 +228,8 @@ func (transcoder *nativeWebTranscoder) run(task *nativeWebTranscodeTask, plan na
 				}
 			}
 		}
-	}()
-	go func() {
+	})
+	goSafe("webTranscode.stdout", func() {
 		defer wait.Done()
 		scanner := bufio.NewScanner(stdout)
 		for scanner.Scan() {
@@ -247,7 +251,7 @@ func (transcoder *nativeWebTranscoder) run(task *nativeWebTranscodeTask, plan na
 			}
 			task.setPercent(percent)
 		}
-	}()
+	})
 	wait.Wait()
 	waitErr := cmd.Wait()
 	if waitErr != nil {
@@ -450,7 +454,7 @@ func (engine *nativeEngine) prewarmWebTranscodes() {
 		if !job.Web {
 			continue
 		}
-		go engine.prewarmWebTranscode(job)
+		goSafe("webTranscode.prewarmOne", func() { engine.prewarmWebTranscode(job) })
 	}
 }
 

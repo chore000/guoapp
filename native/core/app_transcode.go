@@ -126,7 +126,7 @@ func (d *Downloader) ensureTranscodeService() (string, error) {
 		_ = state.server.Close()
 	}
 	server := &http.Server{Handler: http.FileServer(http.Dir(dir))}
-	go func() { _ = server.Serve(listener) }()
+	goSafe("transcode.serve", func() { _ = server.Serve(listener) })
 	state.server = server
 	state.dir = dir
 	state.base = "http://" + listener.Addr().String()
@@ -382,7 +382,7 @@ func (d *Downloader) runTranscode(ctx context.Context, videoID string, media pro
 	var stderrText strings.Builder
 	var wait sync.WaitGroup
 	wait.Add(2)
-	go func() {
+	goSafe("transcode.stderr", func() {
 		defer wait.Done()
 		scanner := bufio.NewScanner(stderr)
 		for scanner.Scan() {
@@ -398,8 +398,8 @@ func (d *Downloader) runTranscode(ctx context.Context, videoID string, media pro
 				totalMicros.Store(int64((hour*3600 + minute*60 + second) * 1e6))
 			}
 		}
-	}()
-	go func() {
+	})
+	goSafe("transcode.stdout", func() {
 		defer wait.Done()
 		scanner := bufio.NewScanner(stdout)
 		for scanner.Scan() {
@@ -424,7 +424,7 @@ func (d *Downloader) runTranscode(ctx context.Context, videoID string, media pro
 			}
 			task.progress(percent, "")
 		}
-	}()
+	})
 	wait.Wait()
 	if err := command.Wait(); err != nil {
 		message := strings.TrimSpace(stderrText.String())
