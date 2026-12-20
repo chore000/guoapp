@@ -972,10 +972,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         context: context,
                         applicationName: appName,
                         applicationVersion: AppLayout.versionOf(context),
-                        applicationIcon: const Icon(
+                        applicationIcon: Icon(
                           Icons.play_circle_filled_rounded,
                           size: 48,
-                          color: Color(0xFFFF765F),
+                          color: Theme.of(context).colorScheme.primary,
                         ),
                         children: [
                           const Text('独立运行，打开即可浏览和播放。观看记录与追剧收藏保存在当前设备。'),
@@ -1058,32 +1058,159 @@ class _HomeScreenState extends State<HomeScreen> {
                   NavigationRail(
                     selectedIndex: _tab,
                     onDestinationSelected: _changeTab,
-                    labelType: NavigationRailLabelType.all,
-                    groupAlignment: -.8,
+                    extended: true,
+                    minWidth: 76,
+                    minExtendedWidth: 212,
+                    groupAlignment: -.7,
+                    trailingAtBottom: true,
+                    scrollable: true,
+                    leading: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 20, 12, 16),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  Theme.of(context).colorScheme.primary,
+                                  Theme.of(context).colorScheme.secondary,
+                                ],
+                              ),
+                              borderRadius: BorderRadius.circular(10),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.primary.withValues(alpha: .32),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 5),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.play_arrow_rounded,
+                              color: Colors.white,
+                              size: 22,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                appName,
+                                style: TextStyle(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurface,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: .6,
+                                ),
+                              ),
+                              Text(
+                                'PROGRAMME',
+                                style: TextStyle(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.secondary,
+                                  fontSize: 8.5,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 2.2,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
                     destinations: [
-                      NavigationRailDestination(
-                        icon: Icon(Icons.explore_outlined),
-                        selectedIcon: Icon(Icons.explore),
-                        label: Text('发现'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.bookmark_border_rounded),
-                        selectedIcon: Icon(Icons.bookmark_rounded),
-                        label: Text('追剧'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.history_rounded),
-                        label: Text('最近观看'),
-                      ),
-                      if (widget.store.canDownload)
+                      for (final entry in [
+                        (0, Icons.explore_outlined, Icons.explore, '发现'),
+                        (
+                          1,
+                          Icons.bookmark_border_rounded,
+                          Icons.bookmark_rounded,
+                          '追剧',
+                        ),
+                        (2, Icons.history_rounded, Icons.history_rounded, '最近观看'),
+                        if (widget.store.canDownload)
+                          (
+                            3,
+                            Icons.download_outlined,
+                            Icons.download_rounded,
+                            '下载',
+                          ),
+                      ])
                         NavigationRailDestination(
-                          icon: Icon(Icons.download_outlined),
-                          selectedIcon: Icon(Icons.download_rounded),
-                          label: Text('下载'),
+                          icon: Icon(entry.$2),
+                          selectedIcon: Icon(entry.$3),
+                          label: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '0${entry.$1 + 1}',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: .6,
+                                  color: Theme.of(context).colorScheme.secondary
+                                      .withValues(alpha: .85),
+                                ),
+                              ),
+                              const SizedBox(width: 9),
+                              Text(entry.$4),
+                            ],
+                          ),
                         ),
                     ],
+                    trailing: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 14),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => SettingsScreen(
+                                  repository: widget.repository,
+                                  store: widget.store,
+                                ),
+                              ),
+                            ),
+                            icon: const Icon(Icons.tune_rounded, size: 17),
+                            label: const Text('设置'),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(38),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'v${AppLayout.versionOf(context)}',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant.withValues(
+                                alpha: .7,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  const VerticalDivider(width: 1, thickness: 1),
+                  const VerticalDivider(width: 1),
                 ],
                 Expanded(
                   child: _tab == 0

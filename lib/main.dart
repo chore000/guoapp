@@ -321,7 +321,7 @@ class DuanjuApp extends StatelessWidget {
                   children: [
                     const Icon(
                       Icons.play_circle_fill_rounded,
-                      color: Color(0xFFFF765F),
+                      color: AppTheme.brand,
                       size: 72,
                     ),
                     const SizedBox(height: 24),

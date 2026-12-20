@@ -483,56 +483,87 @@ class _DetailScreenState extends State<DetailScreen> {
           ),
         ),
         bottomNavigationBar: Material(
-          color: Theme.of(context).colorScheme.surface,
-          child: SafeArea(
-            top: false,
-            child: Center(
-              heightFactor: 1,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1000),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                  child: Row(
-                    children: [
-                      if (widget.repository.supportsDownloads &&
-                          widget.store.canDownload) ...[
-                        IconButton.filledTonal(
-                          tooltip: '下载选集',
-                          onPressed: allowed && !_loading && episodes.isNotEmpty
-                              ? _download
-                              : null,
-                          style: IconButton.styleFrom(
-                            minimumSize: const Size(52, 52),
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                  width: .6,
+                ),
+              ),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Center(
+                heightFactor: 1,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1000),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                    child: Row(
+                      children: [
+                        if (widget.repository.supportsDownloads &&
+                            widget.store.canDownload) ...[
+                          IconButton.filledTonal(
+                            tooltip: '下载选集',
+                            onPressed:
+                                allowed && !_loading && episodes.isNotEmpty
+                                ? _download
+                                : null,
+                            style: IconButton.styleFrom(
+                              minimumSize: const Size(52, 52),
+                              backgroundColor: Theme.of(
+                                context,
+                              ).colorScheme.surfaceContainerHighest,
+                              foregroundColor: Theme.of(
+                                context,
+                              ).colorScheme.onSurface,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                            ),
+                            icon: const Icon(Icons.download_rounded),
                           ),
-                          icon: const Icon(Icons.download_rounded),
-                        ),
-                        const SizedBox(width: 12),
-                      ],
-                      Expanded(
-                        child: FilledButton.icon(
-                          key: const ValueKey('start-play'),
-                          autofocus: television,
-                          focusNode: television ? _playFocus : null,
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(0, 52),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 12,
+                          const SizedBox(width: 12),
+                        ],
+                        Expanded(
+                          child: FilledButton.icon(
+                            key: const ValueKey('start-play'),
+                            autofocus: television,
+                            focusNode: television ? _playFocus : null,
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 52),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              textStyle: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: .3,
+                              ),
+                            ),
+                            onPressed: !allowed || _loading || episodes.isEmpty
+                                ? null
+                                : () => _play(resumeIndex, resume: true),
+                            icon: const Icon(
+                              Icons.play_arrow_rounded,
+                              size: 26,
+                            ),
+                            label: Text(
+                              watched != null && episodes.isNotEmpty
+                                  ? '继续播放 · 第 ${episodes[resumeIndex].number} 集'
+                                  : '立即播放',
+                              textAlign: TextAlign.center,
                             ),
                           ),
-                          onPressed: !allowed || _loading || episodes.isEmpty
-                              ? null
-                              : () => _play(resumeIndex, resume: true),
-                          icon: const Icon(Icons.play_arrow_rounded, size: 26),
-                          label: Text(
-                            watched != null && episodes.isNotEmpty
-                                ? '继续播放 · 第 ${episodes[resumeIndex].number} 集'
-                                : '立即播放',
-                            textAlign: TextAlign.center,
-                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -663,20 +694,37 @@ class _DetailScreenState extends State<DetailScreen> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(
-              width: 92,
-              height: 138,
-              child: DramaCover(drama: drama, repository: widget.repository),
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: .38),
+                    blurRadius: 20,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: SizedBox(
+                width: 106,
+                height: 159,
+                child: DramaCover(
+                  drama: drama,
+                  repository: widget.repository,
+                  radius: 16,
+                ),
+              ),
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 18),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     drama.title,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
+                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      height: 1.28,
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -684,6 +732,8 @@ class _DetailScreenState extends State<DetailScreen> {
                     meta.join(' · '),
                     style: TextStyle(
                       color: colors.onSurfaceVariant,
+                      fontSize: 12.5,
+                      letterSpacing: .15,
                       height: 1.5,
                     ),
                   ),
@@ -738,17 +788,21 @@ class _DetailScreenState extends State<DetailScreen> {
                 for (final tag in drama.tags.take(12))
                   DecoratedBox(
                     decoration: BoxDecoration(
-                      color: colors.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(6),
+                      color: colors.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(99),
                     ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
+                        horizontal: 10,
                         vertical: 5,
                       ),
                       child: Text(
                         tag,
-                        style: Theme.of(context).textTheme.bodySmall,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: colors.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ),
@@ -763,7 +817,11 @@ class _DetailScreenState extends State<DetailScreen> {
             overflow: _expandedDescription
                 ? TextOverflow.visible
                 : TextOverflow.ellipsis,
-            style: TextStyle(color: colors.onSurfaceVariant, height: 1.6),
+            style: TextStyle(
+              color: colors.onSurfaceVariant,
+              fontSize: 13.5,
+              height: 1.65,
+            ),
           ),
           Align(
             alignment: Alignment.centerRight,

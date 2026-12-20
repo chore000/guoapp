@@ -17,93 +17,101 @@ class AppBottomNavigation extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Material(
-      color: theme.scaffoldBackgroundColor,
+      color: colors.surfaceContainerLow,
       child: SafeArea(
         top: false,
         child: DecoratedBox(
           decoration: BoxDecoration(
             border: Border(
-              top: BorderSide(color: colors.outlineVariant, width: .5),
+              top: BorderSide(color: colors.outlineVariant, width: .6),
             ),
           ),
-          child: Row(
-            children: [
-              for (final (index, destination) in destinations.indexed)
-                Expanded(
-                  child: Semantics(
-                    container: true,
-                    button: true,
-                    selected: index == selectedIndex,
-                    child: Tooltip(
-                      message: destination.label,
-                      excludeFromSemantics: true,
-                      child: InkWell(
-                        key: ValueKey('bottom-nav-$index'),
-                        onTap: () => onDestinationSelected(index),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minHeight: 68,
-                            minWidth: 48,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 9,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 7, 8, 5),
+            child: Row(
+              children: [
+                for (final (index, destination) in destinations.indexed)
+                  Expanded(
+                    child: Semantics(
+                      container: true,
+                      button: true,
+                      selected: index == selectedIndex,
+                      child: Tooltip(
+                        message: destination.label,
+                        excludeFromSemantics: true,
+                        child: InkWell(
+                          key: ValueKey('bottom-nav-$index'),
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: () => onDestinationSelected(index),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minHeight: 54,
+                              minWidth: 48,
                             ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                AnimatedContainer(
-                                  duration: const Duration(milliseconds: 160),
-                                  curve: Curves.easeOut,
-                                  width: 18,
-                                  height: 3,
-                                  decoration: BoxDecoration(
-                                    color: index == selectedIndex
-                                        ? colors.primary
-                                        : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(1.5),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 2,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  AnimatedContainer(
+                                    duration: const Duration(milliseconds: 180),
+                                    curve: Curves.easeOut,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 15,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: index == selectedIndex
+                                          ? colors.primary.withValues(
+                                              alpha: .15,
+                                            )
+                                          : const Color(0x00000000),
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                    child: IconTheme(
+                                      data: IconThemeData(
+                                        size: 22,
+                                        color: index == selectedIndex
+                                            ? colors.primary
+                                            : colors.onSurfaceVariant,
+                                      ),
+                                      child: index == selectedIndex
+                                          ? destination.selectedIcon ??
+                                                destination.icon
+                                          : destination.icon,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 6),
-                                IconTheme(
-                                  data: IconThemeData(
-                                    size: 24,
-                                    color: index == selectedIndex
-                                        ? colors.primary
-                                        : colors.onSurfaceVariant,
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    destination.label,
+                                    textAlign: TextAlign.center,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      height: 1.2,
+                                      fontWeight: index == selectedIndex
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: index == selectedIndex
+                                          ? colors.primary
+                                          : colors.onSurfaceVariant,
+                                    ),
                                   ),
-                                  child: index == selectedIndex
-                                      ? destination.selectedIcon ??
-                                            destination.icon
-                                      : destination.icon,
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  destination.label,
-                                  textAlign: TextAlign.center,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    height: 1.2,
-                                    fontWeight: index == selectedIndex
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
-                                    color: index == selectedIndex
-                                        ? colors.primary
-                                        : colors.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

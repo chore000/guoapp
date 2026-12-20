@@ -92,7 +92,7 @@ class DramaCover extends StatelessWidget {
     super.key,
     required this.drama,
     required this.repository,
-    this.radius = 14,
+    this.radius = 12,
   });
   final Drama drama;
   final AppRepository repository;
@@ -107,7 +107,7 @@ class DramaCover extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [colors.surfaceContainerHighest, colors.surfaceContainer],
+          colors: [colors.surfaceContainerHigh, colors.surfaceContainerLow],
         ),
       ),
       child: Center(
@@ -140,7 +140,7 @@ class DramaCover extends StatelessWidget {
                     end: Alignment.bottomCenter,
                     colors: [
                       Colors.transparent,
-                      Colors.black.withValues(alpha: .78),
+                      Colors.black.withValues(alpha: .86),
                     ],
                   ),
                 ),
@@ -149,11 +149,23 @@ class DramaCover extends StatelessWidget {
           ),
           if (drama.episodes > 0)
             Positioned(
-              left: 9,
-              bottom: 9,
-              child: Text(
-                '共 ${drama.episodes} 集',
-                style: const TextStyle(color: Colors.white, fontSize: 12),
+              left: 8,
+              bottom: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: .58),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  '共 ${drama.episodes} 集',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    height: 1.25,
+                  ),
+                ),
               ),
             ),
           if (drama.vip)
@@ -163,15 +175,18 @@ class DramaCover extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF6C86B),
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFFF6D79B), Color(0xFFE3B063)],
+                  ),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: const Text(
                   'VIP',
                   style: TextStyle(
-                    color: Color(0xFF40300D),
-                    fontSize: 11,
+                    color: Color(0xFF3A2608),
+                    fontSize: 10.5,
                     fontWeight: FontWeight.w800,
+                    height: 1.2,
                   ),
                 ),
               ),
@@ -434,8 +449,9 @@ class DramaTile extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
                 height: 1.3,
+                letterSpacing: .1,
                 fontSize: television ? 17 : 14,
               ),
             ),
@@ -484,7 +500,7 @@ class DramaTile extends StatelessWidget {
         onTap: onTap,
         onLongPress: onLongPress ?? onMore,
         onSecondaryTap: onMore,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         child: content,
       ),
     );
