@@ -951,16 +951,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       onPressed: () => setState(() => _selectionMode = true),
                       icon: const Icon(Icons.checklist_rounded),
                     ),
-                  IconButton(
-                    key: const ValueKey('toggle-search'),
-                    tooltip: _searchVisible ? '收起搜索' : '搜索',
-                    icon: Icon(
-                      _searchVisible
-                          ? Icons.search_off_rounded
-                          : Icons.search_rounded,
+                  if (!desktop)
+                    IconButton(
+                      key: const ValueKey('toggle-search'),
+                      tooltip: _searchVisible ? '收起搜索' : '搜索',
+                      icon: Icon(
+                        _searchVisible
+                            ? Icons.search_off_rounded
+                            : Icons.search_rounded,
+                      ),
+                      onPressed: _toggleSearch,
                     ),
-                    onPressed: _toggleSearch,
-                  ),
                 ],
                 if (_tab == 0 &&
                     !_showRecommendations &&
@@ -1800,18 +1801,101 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> _clearCatalogConditions() async {
+    _debounce?.cancel();
+    _search.clear();
+    _selectionMode = false;
+    _selectedDramas.clear();
+    setState(() {
+      _showRecommendations = false;
+      _categorySelections[_group.id] = '';
+      _submittedQuery = '';
+    });
+    final view = widget.store.catalogView;
+    if (view.sort != CatalogSort.source || view.release.isNotEmpty) {
+      await saveUserChange(
+        context,
+        () => widget.store.setCatalogView(
+          view.copyWith(sort: CatalogSort.source, release: ''),
+        ),
+      );
+    }
+    if (!mounted) return;
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    await _load(useCache: true);
+  }
+
+  Widget _catalogStatusBar(int count) {
+    final colors = Theme.of(context).colorScheme;
+    final view = widget.store.catalogView;
+    final query = _search.text.trim();
+    final categoryName = _displayCategory.isEmpty
+        ? ''
+        : _displayCategories
+                  .where((entry) => entry.id == _displayCategory)
+                  .map((entry) => entry.name)
+                  .firstOrNull ??
+              '';
+    final conditions = <String>[
+      if (query.isNotEmpty) '搜索「$query」',
+      if (categoryName.isNotEmpty) '分类：$categoryName',
+      if (view.sort != CatalogSort.source) '排序：${view.sort.label}',
+      if (view.release.isNotEmpty) '连载状态',
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 2, 20, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '共 $count${_hasMore ? '+' : ''} 部'
+              '${conditions.isEmpty ? '' : ' · ${conditions.join(' · ')}'}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: colors.onSurfaceVariant,
+              ),
+            ),
+          ),
+          if (conditions.isNotEmpty)
+            TextButton(
+              key: const ValueKey('clear-catalog-conditions'),
+              onPressed: _clearCatalogConditions,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 30),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              child: const Text('清空条件'),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _catalog({required bool selectionInBody}) {
     final items = _visible;
     final television = AppLayout.isTelevision(context);
+    final desktopSearch =
+        !television &&
+        !_showRecommendations &&
+        MediaQuery.sizeOf(context).width >= 840;
+    final showSearch = _searchVisible || desktopSearch;
     return Column(
       children: [
-        if (_searchVisible && !television)
+        if (showSearch && !television)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
             child: SearchInput(
               key: ValueKey('search-${_group.id}'),
               controller: _search,
-              autofocus: true,
+              autofocus: _searchVisible && !desktopSearch,
               hint: _searchHint,
               suggestions: _searchSuggestions
                   ? widget.repository.suggestions
@@ -1821,7 +1905,7 @@ class _HomeScreenState extends State<HomeScreen> {
               onSearch: _submitSearch,
             ),
           ),
-        if (_searchVisible &&
+        if (showSearch &&
             _search.text.trim().isEmpty &&
             widget.store.recentSearches.isNotEmpty)
           Padding(
@@ -1887,6 +1971,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
+        if (!_showRecommendations &&
+            !television &&
+            !_selectionMode &&
+            _items.isNotEmpty)
+          _catalogStatusBar(items.length),
         if (_showRecommendations)
           Expanded(
             child: GestureDetector(

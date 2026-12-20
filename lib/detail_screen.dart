@@ -44,7 +44,7 @@ class _DetailScreenState extends State<DetailScreen> {
   int _generation = 0;
   int _episodePage = 0;
   bool _expandedDescription = false;
-  bool _episodesExpanded = false;
+  bool _episodesExpanded = true;
   final _episodeAnchor = GlobalKey();
   final _detailScroll = ScrollController();
   final _playFocus = FocusNode(debugLabel: 'tv-detail-play');
@@ -556,7 +556,7 @@ class _DetailScreenState extends State<DetailScreen> {
                             ),
                             label: Text(
                               watched != null && episodes.isNotEmpty
-                                  ? '继续播放 · 第 ${episodes[resumeIndex].number} 集'
+                                  ? '继续第 ${episodes[resumeIndex].number} 集'
                                   : '立即播放',
                               textAlign: TextAlign.center,
                             ),
@@ -596,38 +596,74 @@ class _DetailScreenState extends State<DetailScreen> {
     required int? currentNumber,
     required bool expanded,
   }) {
-    final colors = Theme.of(context).colorScheme;
-    final current = currentNumber == null ? '' : ' · 当前第 $currentNumber 集';
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
       child: Material(
         color: colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(14),
         child: InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(14),
           onTap: () => setState(() => _episodesExpanded = !expanded),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: colors.outlineVariant.withValues(alpha: .5),
+                width: .6,
+              ),
+            ),
             child: Row(
               children: [
-                Icon(Icons.grid_view_rounded, color: colors.onSurfaceVariant),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.primary,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    '选集',
+                    style: TextStyle(
+                      color: colors.onPrimary,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: .4,
+                    ),
+                  ),
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    '选集 · ${episodes.length} 集$current',
+                    currentNumber == null
+                        ? '共 ${episodes.length} 集'
+                        : '共 ${episodes.length} 集 · 当前第 $currentNumber 集',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                    style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
-                Text(expanded ? '收起' : '展开'),
+                Text(
+                  expanded ? '收起' : '展开',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: colors.primary,
+                  ),
+                ),
                 const SizedBox(width: 2),
                 Icon(
                   expanded
                       ? Icons.expand_less_rounded
                       : Icons.expand_more_rounded,
+                  size: 20,
+                  color: colors.primary,
                 ),
               ],
             ),
@@ -903,11 +939,55 @@ class _DetailScreenState extends State<DetailScreen> {
 
   Widget _followingControls(Drama drama) {
     final state = widget.store.following(drama.id);
+    final colors = Theme.of(context).colorScheme;
+    final following = state != null;
     return Wrap(
       spacing: 8,
-      runSpacing: 4,
+      runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        Tooltip(
+          message: following ? '取消追剧' : '加入追剧',
+          child: Material(
+            color: following ? colors.primary : colors.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(99),
+            child: InkWell(
+              key: const ValueKey('toggle-follow'),
+              borderRadius: BorderRadius.circular(99),
+              onTap: () => saveUserChange(
+                context,
+                () => widget.store.toggleFavorite(drama),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      following
+                          ? Icons.bookmark_rounded
+                          : Icons.bookmark_add_outlined,
+                      size: 18,
+                      color: following ? colors.onPrimary : colors.onSurface,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      following ? '已追剧' : '追剧',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: following ? colors.onPrimary : colors.onSurface,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
         PopupMenuButton<String>(
           key: const ValueKey('follow-status'),
           tooltip: '追剧与观看状态',
@@ -939,13 +1019,13 @@ class _DetailScreenState extends State<DetailScreen> {
               const PopupMenuItem(value: 'remove', child: Text('取消追剧')),
           ],
           child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            constraints: const BoxConstraints(minHeight: 38),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: state == null
-                  ? Theme.of(context).colorScheme.surfaceContainerHighest
-                  : Theme.of(context).colorScheme.secondaryContainer,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(99),
+              border: Border.all(
+                color: colors.outlineVariant.withValues(alpha: .8),
+              ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -953,15 +1033,20 @@ class _DetailScreenState extends State<DetailScreen> {
                 Icon(
                   state?.status == FollowStatus.watched
                       ? Icons.check_circle_outline
-                      : state == null
-                      ? Icons.bookmark_add_outlined
-                      : Icons.bookmark_rounded,
-                  size: 20,
+                      : Icons.tune_rounded,
+                  size: 17,
+                  color: colors.onSurfaceVariant,
                 ),
-                const SizedBox(width: 8),
-                Text(state?.label ?? '加入追剧'),
-                const SizedBox(width: 4),
-                const Icon(Icons.expand_more_rounded, size: 18),
+                const SizedBox(width: 5),
+                Text(
+                  state?.label ?? '观看状态',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: colors.onSurface,
+                  ),
+                ),
+                const Icon(Icons.expand_more_rounded, size: 16),
               ],
             ),
           ),

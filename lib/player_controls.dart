@@ -350,6 +350,13 @@ class _PlayerControlsState extends State<PlayerControls> {
                   widget.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: .2,
+                    shadows: [Shadow(color: Colors.black54, blurRadius: 8)],
+                  ),
                 ),
               )
             else
@@ -399,13 +406,20 @@ class _PlayerControlsState extends State<PlayerControls> {
           ),
           const SizedBox(width: 12),
         ],
-        IconButton.filledTonal(
+        IconButton(
           tooltip: playing ? '暂停播放' : '开始播放',
           iconSize: 38,
           onPressed: () {
             widget.onTogglePlayback();
             _show();
           },
+          style: IconButton.styleFrom(
+            minimumSize: const Size(68, 68),
+            backgroundColor: Colors.black.withValues(alpha: .42),
+            foregroundColor: Colors.white,
+            side: BorderSide(color: Colors.white.withValues(alpha: .22)),
+            shape: const CircleBorder(),
+          ),
           icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
         ),
         if (showSkip) ...[
@@ -502,17 +516,18 @@ class _PlayerControlsState extends State<PlayerControls> {
   }) {
     final timeStyle = TextStyle(
       fontSize: 12,
-      color: Colors.white.withValues(alpha: .82),
+      fontWeight: FontWeight.w600,
+      color: Colors.white.withValues(alpha: .94),
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
       child: SizedBox(
-        height: 28,
+        height: 32,
         child: Row(
           children: [
             SizedBox(
-              width: 43,
+              width: 46,
               child: Text(
                 formatPosition(_seekValue ?? position),
                 style: timeStyle,
@@ -522,13 +537,16 @@ class _PlayerControlsState extends State<PlayerControls> {
             Expanded(
               child: SliderTheme(
                 data: SliderTheme.of(context).copyWith(
-                  trackHeight: 3,
+                  trackHeight: 4,
+                  activeTrackColor: Theme.of(context).colorScheme.primary,
+                  inactiveTrackColor: Colors.white24,
                   secondaryActiveTrackColor: Colors.white38,
+                  thumbColor: Theme.of(context).colorScheme.primary,
                   thumbShape: const RoundSliderThumbShape(
-                    enabledThumbRadius: 6,
+                    enabledThumbRadius: 6.5,
                   ),
                   overlayShape: const RoundSliderOverlayShape(
-                    overlayRadius: 14,
+                    overlayRadius: 16,
                   ),
                 ),
                 child: Slider(
@@ -568,7 +586,7 @@ class _PlayerControlsState extends State<PlayerControls> {
               ),
             ),
             SizedBox(
-              width: 43,
+              width: 46,
               child: Text(formatPosition(duration), style: timeStyle),
             ),
           ],
@@ -622,13 +640,13 @@ class _PlayerControlsState extends State<PlayerControls> {
     final enabled = onPressed != null;
     final foreground = selected
         ? scheme.primary
-        : Colors.white.withValues(alpha: enabled ? .92 : .36);
+        : Colors.white.withValues(alpha: enabled ? .95 : .38);
     final background = selected
-        ? scheme.primary.withValues(alpha: .20)
-        : Colors.black.withValues(alpha: .22);
+        ? scheme.primary.withValues(alpha: .26)
+        : Colors.black.withValues(alpha: .36);
     final border = selected
-        ? scheme.primary.withValues(alpha: .62)
-        : Colors.white.withValues(alpha: .08);
+        ? scheme.primary.withValues(alpha: .82)
+        : Colors.white.withValues(alpha: .14);
     final targetWidth = visualWidth < 40 ? 48.0 : visualWidth + 8;
     return Tooltip(
       message: tooltip,
