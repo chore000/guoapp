@@ -90,26 +90,49 @@ class _PlayerMenuState extends State<PlayerMenu> {
       key: const ValueKey('player-menu'),
       alignment: landscape ? Alignment.centerRight : Alignment.bottomCenter,
       insetPadding: const EdgeInsets.all(12),
-      backgroundColor: colors.surface,
+      backgroundColor: colors.surfaceContainer,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: SizedBox(
         width: landscape ? math.min(440, size.width * .6) : 600,
         height: landscape ? size.height : size.height * .72,
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 8, 4, 4),
+              padding: const EdgeInsets.fromLTRB(18, 14, 10, 8),
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      title,
-                      style: Theme.of(context).textTheme.titleMedium,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'PLAYER',
+                          style: TextStyle(
+                            color: colors.secondary,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 2.2,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          title,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w800),
+                        ),
+                      ],
                     ),
                   ),
                   IconButton(
                     tooltip: '关闭菜单',
+                    style: IconButton.styleFrom(
+                      backgroundColor: colors.surfaceContainerHighest
+                          .withValues(alpha: .72),
+                    ),
                     onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const Icon(Icons.close_rounded, size: 19),
                   ),
                 ],
               ),
@@ -132,6 +155,7 @@ class _PlayerMenuState extends State<PlayerMenu> {
                       episodes: widget.episodes,
                       currentIndex: widget.currentIndex,
                       keyPrefix: 'menu-episode',
+                      compact: true,
                       onSelected: widget.onEpisode,
                     )
                   : SingleChildScrollView(
@@ -142,6 +166,31 @@ class _PlayerMenuState extends State<PlayerMenu> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _menuLabel(String label) {
+    final colors = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        Container(
+          width: 3,
+          height: 14,
+          decoration: BoxDecoration(
+            color: colors.primary,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w800,
+            letterSpacing: .3,
+          ),
+        ),
+      ],
     );
   }
 
@@ -162,8 +211,8 @@ class _PlayerMenuState extends State<PlayerMenu> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (all || widget.section == PlayerMenuSection.speed) ...[
-          const Text('倍速'),
-          const SizedBox(height: 8),
+          _menuLabel('倍速'),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -186,7 +235,7 @@ class _PlayerMenuState extends State<PlayerMenu> {
           const SizedBox(height: 20),
         ],
         if (all || widget.section == PlayerMenuSection.quality) ...[
-          const Text('清晰度'),
+          _menuLabel('清晰度'),
           const SizedBox(height: 8),
           Text(
             widget.local

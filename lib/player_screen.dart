@@ -1800,6 +1800,7 @@ class _PlayerScreenState extends State<PlayerScreen>
             title: title,
             onTogglePlayback: _togglePlayback,
             swipeEnabled: _mobile,
+            episodeCount: widget.detail.episodes.length,
             onFullscreen: _rotate,
             onBack: _back,
             onFocusSurface: _playerFocus.requestFocus,
@@ -1973,9 +1974,9 @@ class _PlayerScreenState extends State<PlayerScreen>
             _mobileTabs(colors),
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(14),
                   child: _mobileTab == 0
                       ? _episodePanel(compact: true)
                       : _mobileTab == 1
@@ -1991,42 +1992,59 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   Widget _mobileTabs(ColorScheme colors) => Padding(
-    padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
-    child: SizedBox(
-      height: 42,
+    padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+    child: Container(
+      height: 40,
+      decoration: BoxDecoration(
+        color: colors.surfaceContainer,
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(
+          color: colors.outlineVariant.withValues(alpha: .5),
+          width: .6,
+        ),
+      ),
       child: Row(
         children: [
-          _mobileTabButton(0, '选集'),
-          _mobileTabButton(1, '简介'),
-          _mobileTabButton(2, '下载'),
+          _mobileTabButton(0, '选集', Icons.grid_view_rounded),
+          _mobileTabButton(1, '简介', Icons.notes_rounded),
+          _mobileTabButton(2, '下载', Icons.download_outlined),
         ],
       ),
     ),
   );
 
-  Widget _mobileTabButton(int value, String label) {
+  Widget _mobileTabButton(int value, String label, IconData icon) {
     final selected = _mobileTab == value;
     final colors = Theme.of(context).colorScheme;
     return Expanded(
-      child: InkWell(
-        onTap: () => setState(() => _mobileTab = value),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: selected ? colors.primary : Colors.transparent,
-                width: 2,
-              ),
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: selected ? colors.onSurface : colors.onSurfaceVariant,
-              fontSize: 13,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Material(
+          color: selected
+              ? colors.primary.withValues(alpha: .18)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(99),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(99),
+            onTap: () => setState(() => _mobileTab = value),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 16,
+                  color: selected ? colors.primary : colors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: selected ? colors.primary : colors.onSurfaceVariant,
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -2200,14 +2218,98 @@ class _PlayerScreenState extends State<PlayerScreen>
     );
   }
 
-  Widget _episodePanel({bool compact = false}) => ColoredBox(
-    color: Theme.of(context).colorScheme.surface,
-    child: PlayerEpisodeGrid(
-      episodes: widget.detail.episodes,
-      currentIndex: _index,
-      compact: compact,
-      title: compact ? '剧集' : '选集',
-      onSelected: (index) => _play(index),
-    ),
-  );
+  Widget _episodePanel({bool compact = false}) {
+    final colors = Theme.of(context).colorScheme;
+    if (compact) {
+      return ColoredBox(
+        color: colors.surface,
+        child: PlayerEpisodeGrid(
+          episodes: widget.detail.episodes,
+          currentIndex: _index,
+          compact: true,
+          title: '剧集',
+          onSelected: (index) => _play(index),
+        ),
+      );
+    }
+    final episodes = widget.detail.episodes;
+    final current = episodes.isEmpty
+        ? null
+        : episodes[_index.clamp(0, episodes.length - 1)];
+    return ColoredBox(
+      color: colors.surface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.primary,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: Text(
+                    '选集',
+                    style: TextStyle(
+                      color: colors.onPrimary,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: .4,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    '共 ${episodes.length} 集'
+                    '${current == null ? '' : ' · 第 ${current.number} 集'}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (_index > 0)
+                  IconButton(
+                    tooltip: '上一集',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _play(_index - 1),
+                    icon: const Icon(Icons.skip_previous_rounded, size: 20),
+                  ),
+                if (_index + 1 < episodes.length)
+                  IconButton(
+                    tooltip: '下一集',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _play(_index + 1),
+                    icon: const Icon(Icons.skip_next_rounded, size: 20),
+                  ),
+              ],
+            ),
+          ),
+          Divider(
+            height: 1,
+            thickness: .5,
+            color: colors.outlineVariant.withValues(alpha: .55),
+          ),
+          Expanded(
+            child: PlayerEpisodeGrid(
+              episodes: episodes,
+              currentIndex: _index,
+              compact: true,
+              title: '选集',
+              onSelected: (index) => _play(index),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

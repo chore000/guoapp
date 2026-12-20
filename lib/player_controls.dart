@@ -39,6 +39,7 @@ class PlayerControls extends StatefulWidget {
     this.onPush,
     this.onPictureInPicture,
     this.onDownload,
+    this.episodeCount = 0,
     this.enhancement,
   });
 
@@ -70,6 +71,7 @@ class PlayerControls extends StatefulWidget {
   final Future<void> Function()? onPush;
   final Future<void> Function()? onPictureInPicture;
   final Future<void> Function()? onDownload;
+  final int episodeCount;
   final VideoEnhancementController? enhancement;
 
   @override
@@ -455,7 +457,7 @@ class _PlayerControlsState extends State<PlayerControls> {
     final width = constraints.maxWidth;
     final fullscreen = widget.fullscreen;
     final mobile = widget.swipeEnabled;
-    final showEpisodes = fullscreen;
+    final showEpisodes = mobile ? fullscreen : (fullscreen || width >= 480);
     final showSpeedQuality =
         mobile || fullscreen && width >= 720 || !fullscreen && width >= 560;
     final showPush =
@@ -775,6 +777,20 @@ class _PlayerControlsState extends State<PlayerControls> {
     required double volume,
   }) {
     final tools = [
+      if (widget.onPrevious != null)
+        _toolIcon(
+          key: const ValueKey('player-prev'),
+          tooltip: '上一集',
+          icon: Icons.skip_previous_rounded,
+          onPressed: widget.enabled ? widget.onPrevious : null,
+        ),
+      if (widget.onNext != null)
+        _toolIcon(
+          key: const ValueKey('player-next'),
+          tooltip: '下一集',
+          icon: Icons.skip_next_rounded,
+          onPressed: widget.enabled ? widget.onNext : null,
+        ),
       if (showSpeedQuality) ...[
         _toolText(
           key: const ValueKey('player-speed'),
@@ -793,11 +809,14 @@ class _PlayerControlsState extends State<PlayerControls> {
       ],
       if (showPush) _lanPushTool(const ValueKey('fullscreen-lan-push')),
       if (showEpisodes)
-        _toolIcon(
+        _toolText(
           key: const ValueKey('player-episodes'),
           tooltip: '选集',
-          icon: Icons.grid_view_rounded,
+          label: widget.episodeCount > 0
+              ? '选集 · 共 ${widget.episodeCount} 集'
+              : '选集',
           onPressed: widget.enabled ? () => _panel(widget.onEpisodes) : null,
+          width: widget.episodeCount > 0 ? 112 : 52,
         ),
       if (widget.onDownload != null)
         _toolIcon(
@@ -846,6 +865,20 @@ class _PlayerControlsState extends State<PlayerControls> {
 
   Widget _mobileControlRow({required bool fullscreen}) {
     final tools = [
+      if (widget.onPrevious != null)
+        _toolIcon(
+          key: const ValueKey('player-prev'),
+          tooltip: '上一集',
+          icon: Icons.skip_previous_rounded,
+          onPressed: widget.enabled ? widget.onPrevious : null,
+        ),
+      if (widget.onNext != null)
+        _toolIcon(
+          key: const ValueKey('player-next'),
+          tooltip: '下一集',
+          icon: Icons.skip_next_rounded,
+          onPressed: widget.enabled ? widget.onNext : null,
+        ),
       _toolText(
         key: const ValueKey('player-speed'),
         tooltip: '倍速',

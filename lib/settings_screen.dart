@@ -488,65 +488,128 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ],
   ];
 
-  Widget _settingsSection(
-    String label,
-    IconData icon,
-    List<Widget> children,
-  ) {
+  Widget _settingsHeader(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
+      padding: const EdgeInsets.fromLTRB(6, 8, 6, 22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
-            child: Row(
-              children: [
-                Icon(icon, size: 15, color: colors.secondary),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.6,
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ],
+          Text(
+            'PREFERENCES',
+            style: TextStyle(
+              color: colors.secondary,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 2.6,
             ),
           ),
-          Material(
-            color: colors.surfaceContainer,
-            borderRadius: BorderRadius.circular(16),
-            clipBehavior: Clip.antiAlias,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: colors.outlineVariant.withValues(alpha: .55),
-                  width: .6,
-                ),
-              ),
-              child: Column(
+          const SizedBox(height: 6),
+          Text(
+            '设置',
+            style: TextStyle(
+              color: colors.onSurface,
+              fontSize: 28,
+              fontWeight: FontWeight.w800,
+              height: 1.15,
+              letterSpacing: .4,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '外观、下载与站源设置只保存在当前设备；账号与播放能力由本机管理。',
+            style: TextStyle(
+              color: colors.onSurfaceVariant,
+              fontSize: 12.5,
+              height: 1.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _settingIcon(IconData icon) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: 34,
+      height: 34,
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest.withValues(alpha: .72),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      alignment: Alignment.center,
+      child: Icon(icon, size: 18, color: colors.secondary),
+    );
+  }
+
+  Widget _settingsSection(
+    String label,
+    IconData icon,
+    List<Widget> children, {
+    String? note,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Container(
+        decoration: BoxDecoration(
+          color: colors.surfaceContainer,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: colors.outlineVariant.withValues(alpha: .55),
+            width: .6,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 11),
+              child: Row(
                 children: [
-                  for (var i = 0; i < children.length; i++) ...[
-                    if (i > 0)
-                      Divider(
-                        height: 1,
-                        thickness: .5,
-                        indent: 56,
-                        endIndent: 12,
-                        color: colors.outlineVariant.withValues(alpha: .45),
+                  Icon(icon, size: 17, color: colors.secondary),
+                  const SizedBox(width: 8),
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: .3,
+                    ),
+                  ),
+                  if (note != null) ...[
+                    const Spacer(),
+                    Text(
+                      note,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: colors.onSurfaceVariant,
                       ),
-                    children[i],
+                    ),
                   ],
                 ],
               ),
             ),
-          ),
-        ],
+            Divider(
+              height: 1,
+              thickness: .5,
+              color: colors.outlineVariant.withValues(alpha: .5),
+            ),
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 1,
+                  thickness: .5,
+                  indent: 64,
+                  endIndent: 14,
+                  color: colors.outlineVariant.withValues(alpha: .4),
+                ),
+              children[i],
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -555,7 +618,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.store,
     builder: (_, _) => Scaffold(
-      appBar: AppBar(title: const Text('设置与备份')),
+      appBar: AppBar(toolbarHeight: 48, title: const SizedBox.shrink()),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
@@ -583,10 +646,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               : ListView(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
                 children: [
-                  _settingsSection('设备与互联', Icons.devices_rounded, [
-                    ListTile(
-                      key: const ValueKey('lan-settings'),
-                      leading: const Icon(Icons.devices_rounded),
+                  _settingsHeader(context),
+                  _settingsSection(
+                    '设备与互联',
+                    Icons.devices_rounded,
+                    [
+                      ListTile(
+                        key: const ValueKey('lan-settings'),
+                        leading: _settingIcon(Icons.devices_rounded),
                       title: const Text('设备互联'),
                       subtitle: const Text('局域网自动同步追剧与推送播放'),
                       trailing: const Icon(Icons.chevron_right_rounded),
@@ -594,7 +661,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     ListTile(
                       key: const ValueKey('web-settings'),
-                      leading: const Icon(Icons.language_rounded),
+                      leading: _settingIcon(Icons.language_rounded),
                       title: const Text('局域网网页版'),
                       subtitle: const Text('手机与电视用浏览器直接观看'),
                       trailing: const Icon(Icons.chevron_right_rounded),
@@ -610,7 +677,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     ListTile(
                       key: const ValueKey('remote-download-setting'),
-                      leading: const Icon(Icons.cloud_download_outlined),
+                      leading: _settingIcon(Icons.cloud_download_outlined),
                       title: const Text('下载到电脑'),
                       subtitle: const Text('手机只下发任务，剧集存在电脑上'),
                       trailing: const Icon(Icons.chevron_right_rounded),
@@ -625,7 +692,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   if (widget.repository.supportsSourceManagement)
                     _settingsSection('内容与站源', Icons.dns_outlined, [
                       ListTile(
-                        leading: const Icon(Icons.dns_outlined),
+                        leading: _settingIcon(Icons.dns_outlined),
                         title: const Text('站源管理'),
                         subtitle: const Text('独立更新、连接与播放检测'),
                         trailing: const Icon(Icons.chevron_right_rounded),
@@ -640,7 +707,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                       ListTile(
-                        leading: const Icon(Icons.vpn_key_outlined),
+                        leading: _settingIcon(Icons.vpn_key_outlined),
                         title: const Text('桃果令牌'),
                         subtitle: Text(_taoguoHint),
                         enabled: !_tokenBusy,
@@ -651,14 +718,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   _settingsSection('外观与用户', Icons.palette_outlined, [
                     ListTile(
                       key: const ValueKey('theme-setting'),
-                      leading: const Icon(Icons.palette_outlined),
+                      leading: _settingIcon(Icons.palette_outlined),
                       title: const Text('外观主题'),
                       subtitle: Text(AppTheme.label(widget.store.themeMode)),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: _chooseTheme,
                     ),
                     ListTile(
-                      leading: const Icon(Icons.people_outline),
+                      leading: _settingIcon(Icons.people_outline),
                       title: const Text('用户管理'),
                       subtitle: Text('当前：${widget.store.profile.name}'),
                       onTap: () => Navigator.push(
@@ -672,7 +739,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   if (widget.store.canDownload)
                     _settingsSection('下载与存储', Icons.download_outlined, [
                       ListTile(
-                        leading: const Icon(Icons.download_outlined),
+                        leading: _settingIcon(Icons.download_outlined),
                         title: const Text('下载偏好'),
                         subtitle: Text(
                           widget.store.downloadPreferences.qualityLabel,
@@ -688,7 +755,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                       ListTile(
-                        leading: const Icon(Icons.folder_outlined),
+                        leading: _settingIcon(Icons.folder_outlined),
                         title: const Text('下载目录与空间'),
                         subtitle: const Text('查看存储用量、迁移已下载文件'),
                         onTap: () => Navigator.push(
@@ -705,7 +772,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   if (widget.store.profile.admin)
                     _settingsSection('高级与备份', Icons.settings_ethernet_rounded, [
                       ListTile(
-                        leading: const Icon(Icons.settings_ethernet_rounded),
+                        leading: _settingIcon(Icons.settings_ethernet_rounded),
                         title: const Text('网络与资源'),
                         subtitle: const Text('代理、目录请求间隔、下载并发与站源目录'),
                         trailing: const Icon(Icons.chevron_right_rounded),
@@ -752,13 +819,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ),
                       ),
                       ListTile(
-                        leading: const Icon(Icons.backup_outlined),
+                        leading: _settingIcon(Icons.backup_outlined),
                         title: const Text('导出配置备份'),
                         subtitle: const Text('包含本地用户、追剧、历史和设置，不含视频文件'),
                         onTap: _busy ? null : () => _backup(false),
                       ),
                       ListTile(
-                        leading: const Icon(Icons.restore),
+                        leading: _settingIcon(Icons.restore),
                         title: const Text('恢复配置备份'),
                         onTap: _busy ? null : () => _backup(true),
                       ),
@@ -774,6 +841,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       padding: const EdgeInsets.all(16),
                       child: SelectableText(_message!),
                     ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 18, bottom: 8),
+                    child: Text(
+                      '红果鉴 v${AppLayout.versionOf(context)} · 设置仅保存在当前设备',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
