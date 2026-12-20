@@ -69,7 +69,7 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, WindowListener {
   late final Player _player;
   late final VideoController? _video;
   late final VideoEnhancementController _enhancement;
@@ -94,6 +94,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   Timer? _healthTimer;
   Timer? _errorTimer;
   Timer? _pictureInPictureExitTimer;
+  Timer? _lifecyclePauseTimer;
   Future<void> _operations = Future<void>.value();
   late int _index;
   late final int _profileEpoch;
@@ -166,6 +167,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (Platform.isMacOS) windowManager.addListener(this);
     _index = widget.initialIndex;
     _profileEpoch = widget.handoff?.profileEpoch ?? widget.store.profileEpoch;
     final preferences = widget.store.playbackPreferences;
@@ -790,7 +792,34 @@ class _PlayerScreenState extends State<PlayerScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _lifecycleState = state;
     AppDiagnostics.track('player.lifecycle', state.name);
+    if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
+      _lifecyclePauseTimer?.cancel();
+      if (state == AppLifecycleState.resumed) {
+        _applyLifecycleVisibility(pauseWhenHidden: false);
+        return;
+      }
+      // 桌面端进入系统全屏 / 切换 Space 时会瞬时发送 inactive/hidden 后立刻 resumed，
+      // 延迟确认再暂停，避免进全屏时播放被误暂停。
+      _lifecyclePauseTimer = Timer(const Duration(milliseconds: 900), () {
+        if (!_closed && _lifecycleState != AppLifecycleState.resumed) {
+          _applyLifecycleVisibility();
+        }
+      });
+      return;
+    }
     _applyLifecycleVisibility();
+  }
+
+  @override
+  void onWindowEnterFullScreen() {
+    if (!mounted || _closed || _television || _fullscreen) return;
+    setState(() => _fullscreen = true);
+  }
+
+  @override
+  void onWindowLeaveFullScreen() {
+    if (!mounted || _closed || _television || !_fullscreen) return;
+    setState(() => _fullscreen = false);
   }
 
   void _queueRecovery() {
@@ -1225,6 +1254,8 @@ class _PlayerScreenState extends State<PlayerScreen>
     try {
       if (Platform.isWindows) {
         await _applyWindowsFullscreen(fullscreen);
+      } else if (Platform.isMacOS) {
+        await windowManager.setFullScreen(fullscreen);
       } else if (_mobile) {
         await (_orientationController?.setPlayback(
               this,
@@ -1240,15 +1271,17 @@ class _PlayerScreenState extends State<PlayerScreen>
             ));
       }
     } catch (_) {
-      if (Platform.isWindows) {
+      if (Platform.isWindows || Platform.isMacOS) {
         unawaited(
           windowManager
               .setFullScreen(false)
               .then(
-                (_) => windowManager.setTitleBarStyle(
-                  TitleBarStyle.normal,
-                  windowButtonVisibility: true,
-                ),
+                (_) => Platform.isWindows
+                    ? windowManager.setTitleBarStyle(
+                        TitleBarStyle.normal,
+                        windowButtonVisibility: true,
+                      )
+                    : Future<void>.value(),
               )
               .catchError((Object _) {}),
         );
@@ -1568,6 +1601,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   void dispose() {
     _closed = true;
     AppDiagnostics.track('player.dispose', 'index=$_index');
+    if (Platform.isMacOS) windowManager.removeListener(this);
     final enhancementClosed = _enhancement.close();
     LanController.current?.detachPlayback(_lanIdentity);
     widget.handoff?.fail('接收端已退出播放');
@@ -1580,6 +1614,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _healthTimer?.cancel();
     _errorTimer?.cancel();
     _pictureInPictureExitTimer?.cancel();
+    _lifecyclePauseTimer?.cancel();
     if (_pictureInPictureHandlerInstalled) {
       AppDevice.channel.setMethodCallHandler(null);
     }
@@ -1611,6 +1646,8 @@ class _PlayerScreenState extends State<PlayerScreen>
             )
             .catchError((Object _) {}),
       );
+    } else if (Platform.isMacOS) {
+      unawaited(windowManager.setFullScreen(false).catchError((Object _) {}));
     } else if (_mobile || _television && Platform.isAndroid) {
       unawaited(
         (_orientationController?.releasePlayback(this) ??

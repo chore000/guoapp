@@ -33,7 +33,7 @@ Future<void> main(List<String> arguments) async {
           AppTheme.systemBars(Brightness.dark),
         );
       }
-      if (Platform.isWindows) {
+      if (Platform.isWindows || Platform.isMacOS) {
         await windowManager.ensureInitialized();
       }
       MediaKit.ensureInitialized();
