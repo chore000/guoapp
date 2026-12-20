@@ -653,6 +653,43 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _railShortcut({
+    required IconData icon,
+    required String label,
+    required VoidCallback? onTap,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: onTap == null
+                  ? colors.onSurfaceVariant.withValues(alpha: .45)
+                  : colors.onSurfaceVariant,
+            ),
+            const SizedBox(width: 9),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: onTap == null
+                    ? colors.onSurfaceVariant.withValues(alpha: .6)
+                    : colors.onSurface,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _changeTab(int tab) => setState(() {
     _tab = tab;
     _selectionMode = false;
@@ -896,14 +933,15 @@ class _HomeScreenState extends State<HomeScreen> {
                           : null,
                       icon: const Icon(Icons.sort_rounded),
                     ),
-                  IconButton(
-                    key: const ValueKey('open-rankings'),
-                    tooltip: '榜单',
-                    onPressed: widget.store.sources.isEmpty
-                        ? null
-                        : _openRankings,
-                    icon: const Icon(Icons.leaderboard_outlined),
-                  ),
+                  if (!desktop)
+                    IconButton(
+                      key: const ValueKey('open-rankings'),
+                      tooltip: '榜单',
+                      onPressed: widget.store.sources.isEmpty
+                          ? null
+                          : _openRankings,
+                      icon: const Icon(Icons.leaderboard_outlined),
+                    ),
                   if (!_showRecommendations &&
                       widget.store.canDownload &&
                       widget.repository.supportsDownloads)
@@ -1066,9 +1104,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     scrollable: true,
                     leading: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 20, 12, 16),
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
                           Container(
                             width: 34,
                             height: 34,
@@ -1126,6 +1168,41 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                               ),
                             ],
+                          ),
+                        ],
+                      ),
+                          const SizedBox(height: 14),
+                          Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: Text(
+                              '快捷入口',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 2,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant
+                                    .withValues(alpha: .65),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          _railShortcut(
+                            icon: Icons.leaderboard_rounded,
+                            label: '本周榜单',
+                            onTap: widget.store.sources.isEmpty
+                                ? null
+                                : _openRankings,
+                          ),
+                          _railShortcut(
+                            icon: Icons.hub_outlined,
+                            label: '站源管理',
+                            onTap: widget.repository.supportsSourceManagement
+                                ? () {
+                                    _manageSources();
+                                  }
+                                : null,
                           ),
                         ],
                       ),
@@ -1300,6 +1377,428 @@ class _HomeScreenState extends State<HomeScreen> {
       },
     ),
   );
+
+  Widget _homeHero(Drama drama, double padding) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final meta = [
+      if (drama.tags.isNotEmpty) drama.tags.take(2).join(' · '),
+      if (drama.episodes > 0) '共 ${drama.episodes} 集',
+      if (drama.heat.isNotEmpty) '${drama.heat}热度',
+      if (drama.views.isNotEmpty) '${drama.views}播放',
+    ].join(' · ');
+    final placeholder = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            colors.primary.withValues(alpha: .5),
+            colors.surfaceContainerHigh,
+          ],
+        ),
+      ),
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(padding, 2, padding, 14),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 640;
+          final height = wide ? 228.0 : 172.0;
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: SizedBox(
+              height: height,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (!DramaCover.imagesDisabled &&
+                      drama.cover.isNotEmpty)
+                    Opacity(
+                      opacity: .74,
+                      child: CachedCoverImage(
+                        key: ValueKey('hero-cover-${drama.id}'),
+                        drama: drama,
+                        repository: widget.repository,
+                        placeholder: placeholder,
+                      ),
+                    )
+                  else
+                    placeholder,
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [
+                          colors.surfaceContainerLowest.withValues(alpha: .96),
+                          colors.surfaceContainerLowest.withValues(alpha: .82),
+                          colors.surfaceContainerLowest.withValues(alpha: .26),
+                        ],
+                      ),
+                    ),
+                  ),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.transparent,
+                          colors.surfaceContainerLowest.withValues(alpha: .72),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 16, 16),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'FEATURED · 本周推荐',
+                                style: TextStyle(
+                                  color: colors.secondary,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 2.2,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                drama.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: colors.onSurface,
+                                  fontSize: wide ? 26 : 19,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.22,
+                                  letterSpacing: .2,
+                                ),
+                              ),
+                              if (meta.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  meta,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: colors.onSurfaceVariant,
+                                    fontSize: 12,
+                                    letterSpacing: .1,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  FilledButton.icon(
+                                    onPressed: () =>
+                                        _openDrama(drama, resume: true),
+                                    style: FilledButton.styleFrom(
+                                      minimumSize: const Size(0, 38),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                        vertical: 8,
+                                      ),
+                                      textStyle: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: .3,
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.play_arrow_rounded,
+                                      size: 20,
+                                    ),
+                                    label: Text(
+                                      widget.store.watched(drama.id) != null
+                                          ? '继续播放'
+                                          : '立即播放',
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  OutlinedButton(
+                                    onPressed: () => _dramaActions(drama),
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(0, 38),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 8,
+                                      ),
+                                      foregroundColor: colors.onSurface,
+                                      side: BorderSide(
+                                        color: colors.onSurface.withValues(
+                                          alpha: .28,
+                                        ),
+                                      ),
+                                      textStyle: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                    child: const Text('选集与操作'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (wide) ...[
+                          const SizedBox(width: 18),
+                          Container(
+                            width: 104,
+                            height: 156,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: .14),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: .45),
+                                  blurRadius: 22,
+                                  offset: const Offset(0, 10),
+                                ),
+                              ],
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: DramaCover.imagesDisabled
+                                  ? placeholder
+                                  : CachedCoverImage(
+                                      key: ValueKey('hero-poster-${drama.id}'),
+                                      drama: drama,
+                                      repository: widget.repository,
+                                      placeholder: placeholder,
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _continueShelf(double padding) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final history = widget.store.history.take(12).toList();
+    final placeholder = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [colors.surfaceContainerHigh, colors.surfaceContainer],
+        ),
+      ),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(padding + 2, 4, padding, 6),
+            child: Row(
+              children: [
+                Container(
+                  width: 3,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: colors.primary,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '继续观看',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: .3,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${history.length} 部',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _changeTab(2),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text('全部记录', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 152,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.symmetric(horizontal: padding),
+              itemCount: history.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (context, index) {
+                final entry = history[index];
+                final ratio = entry.duration > 1
+                    ? (entry.position / entry.duration).clamp(0.0, 1.0).toDouble()
+                    : 0.0;
+                return SizedBox(
+                  width: 148,
+                  child: InkWell(
+                    onTap: () => _openDrama(entry.drama, resume: true),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(11),
+                          child: SizedBox(
+                            width: 148,
+                            height: 86,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                placeholder,
+                                if (!DramaCover.imagesDisabled &&
+                                    entry.drama.cover.isNotEmpty)
+                                  CachedCoverImage(
+                                    key: ValueKey(
+                                      'continue-cover-${entry.drama.id}',
+                                    ),
+                                    drama: entry.drama,
+                                    repository: widget.repository,
+                                    placeholder: placeholder,
+                                  ),
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        Colors.transparent,
+                                        Colors.black.withValues(alpha: .72),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: 7,
+                                  right: 7,
+                                  bottom: 7,
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withValues(
+                                            alpha: .6,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            5,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          '第 ${entry.episode} 集',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      Text(
+                                        formatPosition(entry.position),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (ratio > 0)
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    child: LinearProgressIndicator(
+                                      value: ratio,
+                                      minHeight: 2.5,
+                                      backgroundColor: Colors.white.withValues(
+                                        alpha: .16,
+                                      ),
+                                      color: colors.primary,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          entry.drama.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: colors.onSurface,
+                            height: 1.25,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          entry.drama.category.isEmpty
+                              ? '短剧'
+                              : entry.drama.category,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: colors.onSurfaceVariant,
+                            height: 1.25,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _catalog({required bool selectionInBody}) {
     final items = _visible;
@@ -1484,12 +1983,33 @@ class _HomeScreenState extends State<HomeScreen> {
                         final padding = constraints.maxWidth < 600
                             ? 16.0
                             : 24.0;
+                        final showHero =
+                            !_showRecommendations &&
+                            _search.text.trim().isEmpty &&
+                            _category.isEmpty &&
+                            !_selectionMode &&
+                            items.isNotEmpty;
+                        final featured = showHero
+                            ? items.firstWhere(
+                                (drama) => drama.cover.isNotEmpty,
+                                orElse: () => items.first,
+                              )
+                            : null;
                         return RefreshIndicator(
                           onRefresh: _refreshCatalog,
                           child: CustomScrollView(
                             controller: _scroll,
                             physics: const AlwaysScrollableScrollPhysics(),
                             slivers: [
+                              if (featured != null)
+                                SliverToBoxAdapter(
+                                  child: _homeHero(featured, padding),
+                                ),
+                              if (featured != null &&
+                                  widget.store.history.isNotEmpty)
+                                SliverToBoxAdapter(
+                                  child: _continueShelf(padding),
+                                ),
                               SliverPadding(
                                 padding: EdgeInsets.fromLTRB(
                                   padding,

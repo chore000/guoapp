@@ -149,21 +149,43 @@ class DramaCover extends StatelessWidget {
           ),
           if (drama.episodes > 0)
             Positioned(
-              left: 8,
-              bottom: 8,
+              left: 7,
+              bottom: 7,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(alpha: .58),
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(5),
                 ),
                 child: Text(
-                  '共 ${drama.episodes} 集',
+                  '${drama.episodes} 集',
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 11,
+                    fontSize: 10,
                     fontWeight: FontWeight.w600,
-                    height: 1.25,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+            ),
+          if (drama.heat.isNotEmpty)
+            Positioned(
+              right: 7,
+              bottom: 7,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 58),
+                child: Text(
+                  '热度 ${drama.heat}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFFF3CE93),
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                    height: 1.2,
+                    shadows: [
+                      Shadow(color: Colors.black, blurRadius: 5),
+                    ],
                   ),
                 ),
               ),
